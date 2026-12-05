@@ -1,0 +1,79 @@
+# CLD Pancakes v1.0
+
+Plataforma familiar para registrar las tareas del hogar con puntos. React + TypeScript + Vite, Supabase (Postgres + tiempo real), pensada para sentirse nativa en Safari de iPhone.
+
+## Estado: Fase 1 de 4
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 1 | Esquema completo y RLS, armazón nativo (PWA), primer uso, vincular teléfono, perfiles, PIN, registrar con detalles, celebración, deshacer, ranking semana/mes/total, racha, mascota, feed con reacciones, tiempo real | Hecha |
+| 2 | Mapa de calor, estadísticas por persona/tarea/zona, historial filtrable, resumen semanal, exportar CSV | Pendiente (la pestaña Mapa muestra un aviso) |
+| 3 | Mi perfil, premios y canje, insignias | Pendiente (el backend ya canjea: `redeem_reward`) |
+| 4 | Panel de administración: perfiles, tareas y campos, zonas, premios, tarea destacada, edición de registros | Pendiente (hoy se edita desde el panel de Supabase) |
+
+Mientras no exista el panel de administración, la tarea destacada, los perfiles nuevos y el catálogo se editan en Supabase > Table Editor. Al crear la casa se cargan 5 zonas, 7 tareas y 3 premios de ejemplo.
+
+## Puesta en marcha
+
+### 1. Supabase
+1. Crea un proyecto en supabase.com (región São Paulo, la más cercana a Chile).
+2. Authentication > Sign In / Providers: activa **Allow anonymous sign-ins**. Cada teléfono entra como usuario anónimo y luego se vincula a la casa con un código.
+3. SQL Editor: pega y ejecuta `supabase/migrations/20261205000000_init.sql`.
+   Con la CLI: `supabase link --project-ref TU_REF` y luego `supabase db push`.
+4. Project Settings > API: copia la URL y la clave pública (anon / publishable). Nunca uses la `service_role` en la app.
+
+### 2. Local (Windows)
+```
+npm install
+copy .env.example .env.local      (y completa los dos valores)
+npm run dev
+```
+Abre http://localhost:5173 en el computador. Las funciones de app instalada (service worker, pantalla completa) no se pueden probar así en el iPhone: necesitan HTTPS.
+
+### 3. Publicar (necesario para probar en el iPhone)
+Vercel, Netlify o Cloudflare Pages, conectados a un repositorio de GitHub:
+- Comando de build: `npm run build` · Carpeta: `dist`
+- Variables de entorno: `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`
+- `vercel.json` y `public/_redirects` / `public/_headers` ya configuran las rutas y la caché.
+
+### 4. En cada iPhone
+1. Abre la URL en Safari > Compartir > **Agregar a inicio** (con "Abrir como app web" activado).
+2. Abre Pancakes **desde el ícono** y recién ahí vincula el teléfono. La app instalada guarda sus datos aparte de Safari: si vinculas en Safari y luego instalas, te pedirá el código de nuevo.
+3. El primer teléfono crea la casa y recibe el código. Los demás lo ingresan. Ajustes (tocar tu avatar) permite crear un código nuevo.
+
+## Modelo de acceso y seguridad
+
+- **Dispositivo**: sesión anónima de Supabase Auth. Sin vincular no ve ni escribe nada (verificado con pruebas de RLS).
+- **Vinculación**: `join_household(código)`. El código se guarda con hash bcrypt y cada intento tarda 0,6 s.
+- **Perfil activo**: `enter_profile(perfil, pin)` lo guarda en `devices.active_profile_id`. Las políticas RLS usan `me()` e `is_admin()` a partir de ahí. El PIN se verifica en el servidor (bcrypt); 5 errores bloquean ese perfil 60 s. El administrador siempre tiene PIN.
+- **Registros**: solo se crean con `register_log`, que calcula los puntos (tarea × destacada del día × multiplicador del perfil) y guarda una copia del nombre, ícono y puntos. Cambiar el puntaje de una tarea no reescribe el historial.
+- **Deshacer**: el autor puede borrar su registro durante 5 minutos (regla en RLS). El admin puede editar o borrar cualquiera.
+- **Puntos totales vs disponibles**: el ranking usa la suma de registros; los canjes restan solo de los disponibles.
+- **Riesgo conocido**: quien abra la URL antes de que crees la casa podría crearla. Crea la casa apenas publiques. Para más adelante: CAPTCHA en Supabase para las sesiones anónimas.
+
+## Lo nativo que ya está (de la lista acordada)
+
+Manifest standalone, metas de Apple, ícono sin transparencia, pantallas de arranque para 9 tamaños de iPhone, primer pintado sin destello, banner de instalación solo en Safari iOS fuera del modo app, áreas seguras, `dvh`, inputs de 16 px, teclado PIN propio, CTA que sube con el teclado (`visualViewport`), relieve táctil en botones, sin resaltado de toque, sin selección en la interfaz, objetivos de 44 px, hover solo con mouse, hojas inferiores ligadas al historial con arrastre para cerrar, pestañas que no apilan historial y recuerdan su scroll (tocar la activa vuelve arriba), transiciones de empuje con View Transitions, título grande que se compacta con el scroll, curvas de resorte, `prefers-reduced-motion`, fuente Nunito local, Texto dinámico en el texto de lectura, háptica experimental (iOS 18+), caché persistente (abre al instante con los últimos datos), reconexión del tiempo real al volver a primer plano, aviso de nueva versión con botón Actualizar, botón Recargar en Ajustes, aviso sin conexión, librerías en archivos separados.
+
+Peso: la app pesa 17 KB comprimida; con React, el router y el cliente de Supabase son unos 185 KB en la primera visita. Después todo sale de la caché del service worker.
+
+## Estructura
+
+```
+supabase/migrations/   esquema, RLS, funciones y tiempo real
+scripts/make-icons.mjs genera íconos y splash (npm i -D sharp && npm run icons)
+src/lib/               supabase, sesión, datos y tiempo real, fechas, utilidades nativas
+src/components/        piezas de la opción A (botón 3D, mascota, hoja, barra de pestañas…)
+src/screens/           pantallas
+```
+
+## Decisiones tomadas donde no había especificación
+
+- Semana de lunes a domingo; día según la zona horaria de la casa (America/Santiago, editable en `household.timezone`).
+- Racha: sigue viva si el último registro fue hoy o ayer.
+- Nivel de la mascota: el nivel L se alcanza con 50·L·(L+1) puntos de la casa; crece hasta 10 panqueques.
+- "Tus favoritas": las 4 tareas más registradas por la persona en los últimos 90 días.
+- Respuesta por defecto en cada detalle: la última que dio esa persona. La nota no se recuerda.
+- Zona y sí/no son obligatorias al registrar (las estadísticas por zona dependen de eso); la nota es opcional.
+- Reacciones: solo a registros de otra persona.
+- "Recordar mi perfil en este teléfono" viene activado.
