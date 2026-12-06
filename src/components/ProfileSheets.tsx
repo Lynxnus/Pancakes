@@ -18,6 +18,9 @@ export function ProfileSwitcher() {
   const { data: profiles } = useProfiles()
   const { profileId, switchProfile, enterProfile } = useSession()
   const [asking, setAsking] = useState<Profile | null>(null)
+  const go = useGo()
+  // Reemplaza la entrada de la hoja: "volver" desde el perfil regresa a la pantalla de antes.
+  const openPage = (to: string) => { setAsking(null); go(to, { replace: true }) }
 
   const close = useCallback(() => { setAsking(null); sheet.hide() }, [sheet])
   const check = useCallback((pin: string) => enterProfile(asking!.id, pin), [enterProfile, asking])
@@ -42,7 +45,7 @@ export function ProfileSwitcher() {
                     style={{ padding: '14px 6px 10px', borderColor: current ? 'var(--sec)' : undefined, boxShadow: current ? '0 3px 0 var(--sec)' : undefined }}
                     onClick={() => {
                       haptic()
-                      if (current) { close(); return }
+                      if (current) { openPage('/perfil'); return }
                       if (p.has_pin) { setAsking(p); return }
                       switchProfile(p.id)
                       close()
@@ -62,9 +65,14 @@ export function ProfileSwitcher() {
                 )
               })}
             </div>
-            <button type="button" className="btn ghost block plain" onClick={() => sheet.swap('ajustes')}>
-              <Icon name="settings" size={20} stroke={2.4} /> Ajustes
-            </button>
+            <div className="grid2">
+              <button type="button" className="btn ghost plain" onClick={() => { haptic(); openPage('/perfil') }}>
+                <Icon name="user" size={20} stroke={2.4} /> Mi perfil
+              </button>
+              <button type="button" className="btn ghost plain" onClick={() => sheet.swap('ajustes')}>
+                <Icon name="settings" size={20} stroke={2.4} /> Ajustes
+              </button>
+            </div>
           </div>}
     </Sheet>
   )
@@ -126,6 +134,11 @@ export function SettingsSheet() {
           </div>
         )}
 
+        {me?.role === 'admin' && (
+          <button type="button" className="btn blue block plain" onClick={() => { haptic(); go('/admin', { replace: true }) }}>
+            <Icon name="settings" size={20} /> Administración
+          </button>
+        )}
         <button type="button" className="btn ghost block plain" onClick={() => location.reload()}>
           <Icon name="refresh" size={20} /> Recargar la app
         </button>

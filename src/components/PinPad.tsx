@@ -1,29 +1,35 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from './Icon'
 import { haptic } from '../lib/native'
 import { errMsg } from '../lib/supabase'
 
 /** Teclado de PIN propio (el del sistema nunca aparece). Llama a `check` al completar 4 dígitos. */
-export function PinPad({ check, onOk, compact = false }: {
+export function PinPad({ check, onOk, compact = false, wrongText = 'PIN incorrecto' }: {
   check: (pin: string) => Promise<'ok' | 'wrong_pin' | 'locked'>
   onOk: () => void
   compact?: boolean
+  wrongText?: string
 }) {
   const [pin, setPin] = useState('')
   const [shake, setShake] = useState(0)
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Las funciones se leen desde una ref: si cambian entre renders, la verificación
+  // no se vuelve a ejecutar con el mismo PIN (antes podía guardarse dos veces).
+  const fns = useRef({ check, onOk, wrongText })
+  fns.current = { check, onOk, wrongText }
 
   useEffect(() => {
     if (pin.length !== 4) return
+    const { check, onOk, wrongText } = fns.current
     setBusy(true)
     check(pin).then((r) => {
       haptic()
       if (r === 'ok') { onOk(); return }
       setShake((s) => s + 1); setPin('')
-      setMsg(r === 'locked' ? 'Demasiados intentos. Espera un minuto.' : 'PIN incorrecto')
+      setMsg(r === 'locked' ? 'Demasiados intentos. Espera un minuto.' : wrongText)
     }).catch((e) => { setPin(''); setMsg(errMsg(e)) }).finally(() => setBusy(false))
-  }, [pin, check, onOk])
+  }, [pin])
 
   const press = (k: string) => {
     if (busy) return

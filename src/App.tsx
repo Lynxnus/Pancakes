@@ -16,6 +16,24 @@ import { Mapa } from './screens/Mapa'
 import { Register, TaskDetail } from './screens/Register'
 import { Celebrate } from './screens/Celebrate'
 import { Resumen } from './screens/Resumen'
+import { Insignias, Perfil, Premios } from './screens/Perfil'
+// Administración: solo la usa quien administra, se carga bajo demanda.
+const adm = <K extends string>(file: () => Promise<Record<K, React.ComponentType>>, name: K) =>
+  lazy(() => file().then((m) => ({ default: m[name] })))
+const tareas = () => import('./screens/admin/Tareas')
+const catalogos = () => import('./screens/admin/Catalogos')
+const personas = () => import('./screens/admin/Personas')
+const RequireAdmin = adm(() => import('./screens/admin/common'), 'RequireAdmin')
+const AdminHome = adm(tareas, 'AdminHome')
+const AdminTasks = adm(tareas, 'AdminTasks')
+const AdminTaskEditor = adm(tareas, 'AdminTaskEditor')
+const AdminZones = adm(catalogos, 'AdminZones')
+const AdminRewards = adm(catalogos, 'AdminRewards')
+const AdminFeatured = adm(catalogos, 'AdminFeatured')
+const AdminProfiles = adm(personas, 'AdminProfiles')
+const AdminProfileEditor = adm(personas, 'AdminProfileEditor')
+const AdminLogs = adm(personas, 'AdminLogs')
+const AdminDevices = adm(personas, 'AdminDevices')
 
 function Root() {
   return (<><Suspense fallback={<Splash />}><Outlet /></Suspense><UpdatePrompt /><OfflineBadge /></>)
@@ -59,6 +77,25 @@ export const router = createBrowserRouter([
           { path: '/registrar/:id', element: <TaskDetail /> },
           { path: '/celebrar', element: <Celebrate /> },
           { path: '/resumen', element: <Resumen /> },
+          { path: '/perfil', element: <Perfil /> },
+          { path: '/premios', element: <Premios /> },
+          { path: '/insignias', element: <Insignias /> },
+          {
+            path: '/admin',
+            element: <RequireAdmin />,
+            children: [
+              { index: true, element: <AdminHome /> },
+              { path: 'tareas', element: <AdminTasks /> },
+              { path: 'tareas/:id', element: <AdminTaskEditor /> },
+              { path: 'zonas', element: <AdminZones /> },
+              { path: 'premios', element: <AdminRewards /> },
+              { path: 'destacada', element: <AdminFeatured /> },
+              { path: 'perfiles', element: <AdminProfiles /> },
+              { path: 'perfiles/:id', element: <AdminProfileEditor /> },
+              { path: 'registros', element: <AdminLogs /> },
+              { path: 'telefonos', element: <AdminDevices /> },
+            ],
+          },
         ],
       },
       { path: '*', element: <Navigate to="/" replace /> },

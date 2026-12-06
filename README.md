@@ -1,8 +1,10 @@
-# CLD Pancakes v1.0
+# CLD Pancakes v1.4
 
 Plataforma familiar para registrar las tareas del hogar con puntos. React + TypeScript + Vite, Supabase (Postgres + tiempo real), pensada para sentirse nativa en Safari de iPhone,
 
-## Estado: Fases 1 y 2 de 4 (v1.3)
+## Estado: las 4 fases hechas (v1.4)
+
+v1.4 (fases 3 y 4): Mi perfil (racha, puntos totales y disponibles, insignias, cambiar el PIN propio), premios con canje, 12 insignias calculadas en el servidor y panel de administración (tareas con sus detalles, zonas, premios y canjes, tarea destacada, perfiles con PIN y multiplicador, edición y borrado de registros, teléfonos vinculados y código). Migración `20261209000000_perfil_admin.sql`.
 
 v1.3 (fase 2): pestaña Mapa con mapa de calor y detalle por día, estadísticas por persona, tarea y zona (7/30/90 días), historial filtrable con scroll infinito, exportar CSV para Excel, resumen semanal desde Casa. Migración `20261207000000_analisis.sql`.
 
@@ -16,17 +18,17 @@ v1.1: hojas fluidas, cambio rápido de perfil desde el avatar (todas las pestañ
 |---|---|---|
 | 1 | Esquema completo y RLS, armazón nativo (PWA), primer uso, vincular teléfono, perfiles, PIN, registrar con detalles, celebración, deshacer, ranking semana/mes/total, racha, mascota, feed con reacciones, tiempo real | Hecha |
 | 2 | Mapa de calor, estadísticas por persona/tarea/zona, historial filtrable, resumen semanal, exportar CSV | Hecha (v1.3) |
-| 3 | Mi perfil, premios y canje, insignias | Pendiente (el backend ya canjea: `redeem_reward`) |
-| 4 | Panel de administración: perfiles, tareas y campos, zonas, premios, tarea destacada, edición de registros | Pendiente (hoy se edita desde el panel de Supabase) |
+| 3 | Mi perfil, premios y canje, insignias | Hecha (v1.4) |
+| 4 | Panel de administración: perfiles, tareas y campos, zonas, premios, tarea destacada, edición de registros, teléfonos | Hecha (v1.4) |
 
-Mientras no exista el panel de administración, la tarea destacada, los perfiles nuevos y el catálogo se editan en Supabase > Table Editor. Al crear la casa se cargan 5 zonas, 7 tareas y 3 premios de ejemplo.
+Al crear la casa se cargan 5 zonas, 7 tareas y 3 premios de ejemplo; desde v1.4 todo se edita en la app (Mi perfil > Administración). El Table Editor de Supabase queda solo para recuperación.
 
 ## Puesta en marcha
 
 ### 1. Supabase
 1. Crea un proyecto en supabase.com (región São Paulo, la más cercana a Chile).
 2. Authentication > Sign In / Providers: activa **Allow anonymous sign-ins**. Cada teléfono entra como usuario anónimo y luego se vincula a la casa con un código.
-3. SQL Editor: pega y ejecuta, en orden, cada archivo de `supabase/migrations/` (`20261205000000_init.sql`, `20261206000000_rendimiento.sql`, `20261207000000_analisis.sql`, `20261208000000_protecciones.sql`).
+3. SQL Editor: pega y ejecuta, en orden, cada archivo de `supabase/migrations/` (`20261205000000_init.sql`, `20261206000000_rendimiento.sql`, `20261207000000_analisis.sql`, `20261208000000_protecciones.sql`, `20261209000000_perfil_admin.sql`).
    Con la CLI: `supabase link --project-ref TU_REF` y luego `supabase db push`.
 4. Project Settings > API: copia la URL y la clave pública (anon / publishable). Nunca uses la `service_role` en la app.
 
@@ -102,6 +104,19 @@ src/screens/           pantallas
 - Los colores de perfil no se distinguen bien entre sí para personas con daltonismo; por eso ningún gráfico depende solo del color: cada tramo lleva inicial y número.
 - "Casi nadie atiende": zonas con menos del 5% de los registros del periodo (incluye las que tienen 0).
 - "Siempre la misma persona": una tarea hecha 3 o más veces donde una persona hizo el 70% o más.
+
+## Perfil, premios y administración (fases 3 y 4)
+
+- **Mi perfil**: se abre tocando tu propio avatar en la hoja de perfiles (o el botón "Mi perfil"). Cambiar tu PIN pide primero el actual, para que otra persona del mismo teléfono no pueda cambiarlo.
+- **Premios**: canjear gasta puntos disponibles; el ranking no cambia. No hay aprobación: el canje queda registrado y la casa se entera. Quien administra puede anular un canje hecho por error (los puntos vuelven).
+- **Insignias** (12, derivadas de los registros, sin tabla): primera vez, 10 y 100 registros, 10 veces la misma tarea, semana completa (lunes a domingo), racha de 7 y de 30, tarea destacada, todas las zonas, primer premio, 1.000 y 5.000 puntos. No guardan fecha de obtención; si se borra un registro, una insignia puede volver a quedar pendiente.
+- **Administración**: pide el PIN una vez por cada apertura de la app, aunque el teléfono haya quedado en el perfil de quien administra. El servidor valida igual cada cambio con `is_admin()`.
+- Tareas, zonas, premios y perfiles **se archivan, no se borran**: el historial y los puntos se conservan y se pueden restaurar.
+- Cada tarea admite como mucho una pregunta de zona y una nota (el registro guarda una sola de cada una); preguntas sí/no, las que quieras. El tipo de un detalle existente no se cambia; se quita y se agrega otro.
+- Tarea destacada: vale solo para el día en que se elige (x1,5, x2 o x3), y se multiplica también por el multiplicador del perfil.
+- Editar un registro permite cambiar zona y puntos otorgados; los totales y el ranking se ajustan solos (triggers).
+- Teléfonos: lista de dispositivos vinculados con su perfil abierto y última actividad; se pueden desvincular uno a uno o crear un código nuevo que desvincula a todos los demás.
+- En escritorio (más de 900 px) el panel usa hasta 980 px de ancho y tres columnas.
 
 ## Recuperación
 

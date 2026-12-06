@@ -62,3 +62,9 @@ export interface Reward { id: string; name: string; cost: number; sort_order: nu
 export interface LeaderRow { profile_id: string; points: number; logs: number }
 export interface PointsRow { profile_id: string; total: number; spent: number; available: number }
 export interface StreakRow { profile_id: string; current: number; best: number; last_day: string | null }
+
+export interface Redemption { id: string; profile_id: string; reward_id: string | null; reward_name: string; cost: number; created_at: string }
+
+export interface Badge { id: string; name: string; description: string; progress: number; goal: number; earned: boolean }
+
+export interface Device { user_id: string; active_profile_id: string | null; label: string | null; joined_at: string; last_seen_at: string }

@@ -6,7 +6,7 @@ import { useSession } from './session'
 import { onResume } from './native'
 import { addDays, monthStart, todayIn, weekStart } from './dates'
 import type {
-  FeedLog, Household, LeaderRow, Log, PointsRow, Profile, Reaction, ReactionKind, StreakRow, Task, Zone,
+  Badge, FeedLog, Household, LeaderRow, Log, PointsRow, Profile, Reaction, ReactionKind, Redemption, Reward, StreakRow, Task, Zone,
 } from './types'
 
 async function q<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promise<T> {
@@ -167,7 +167,7 @@ export function useFeed() {
 
 interface Snapshot {
   household: Household; active_profile_id: string | null
-  profiles: Profile[]; tasks: Task[]; zones: Zone[]
+  profiles: Profile[]; tasks: Task[]; zones: Zone[]; rewards?: Reward[]
   week: LeaderRow[]; month: LeaderRow[]; points: PointsRow[]; streaks: StreakRow[]
   house_points: number; feed: FeedLog[]; my_stats: MyStats | null
 }
@@ -185,6 +185,7 @@ export async function loadSnapshot(qc: QueryClient, profileId: string | null) {
   set(['profiles'], num(s.profiles, ['points_multiplier']))
   set(['tasks'], s.tasks)
   set(['zones'], s.zones)
+  if (s.rewards) set(['rewards'], s.rewards)   // antes de la migración v1.4 no viene
   set(periodKey('week', today), num(s.week, ['points', 'logs']))
   set(periodKey('month', today), num(s.month, ['points', 'logs']))
   const pts = num(s.points, ['total', 'spent', 'available'])
@@ -354,15 +355,15 @@ export function useToggleReaction() {
 // ---------------------------------------------------------------------
 
 // Vistas de análisis: solo se recargan las que están en pantalla.
-const ANALYSIS = ['heat', 'day', 'stats', 'summary', 'history']
+const ANALYSIS = ['heat', 'day', 'stats', 'summary', 'history', 'badges']
 
 const INVALIDATE: Record<string, string[]> = {
-  redemptions: ['points'],
-  profiles: ['profiles', 'leaderboard', 'points', 'streaks'],
-  tasks: ['tasks', 'summary'],
-  task_fields: ['tasks'],
-  zones: ['zones', 'stats'],
-  rewards: ['rewards'],
+  redemptions: ['points', 'redemptions', 'badges'],
+  profiles: ['profiles', 'leaderboard', 'points', 'streaks', 'admin'],
+  tasks: ['tasks', 'summary', 'admin'],
+  task_fields: ['tasks', 'admin'],
+  zones: ['zones', 'stats', 'admin', 'badges'],
+  rewards: ['rewards', 'admin'],
   household: ['household'],
 }
 
@@ -520,4 +521,133 @@ export async function fetchAllForExport(f: HistoryFilters): Promise<Log[]> {
     out.push(...rows)
     if (rows.length < 1000) return out
   }
+}
+
+// ---------------------------------------------------------------------
+// Fase 3: premios, canjes e insignias
+// ---------------------------------------------------------------------
+
+export function useRewards() {
+  return useQuery({
+    queryKey: ['rewards'], enabled: useJoined(),
+    queryFn: () => q<Reward[]>(supabase.from('rewards').select('*').eq('archived', false).order('sort_order').order('cost')),
+  })
+}
+
+/** Canjes recientes de un perfil (o de toda la casa si no se indica). */
+export function useRedemptions(profileId?: string | null, limit = 20) {
+  return useQuery({
+    queryKey: ['redemptions', profileId ?? 'all', limit], enabled: useJoined(), refetchOnMount: true, staleTime: 60_000,
+    queryFn: () => {
+      let qb = supabase.from('redemptions').select('*')
+      if (profileId) qb = qb.eq('profile_id', profileId)
+      return q<Redemption[]>(qb.order('created_at', { ascending: false }).limit(limit))
+    },
+  })
+}
+
+/** Canjear: los puntos disponibles bajan al instante; los totales (ranking) no cambian. */
+export function useRedeem() {
+  const qc = useQueryClient()
+  const { ready, profileId } = useSession()
+  const patch = (cost: number) => qc.setQueryData<PointsRow[]>(['points'], (old) =>
+    old?.map((r) => r.profile_id === profileId ? { ...r, spent: r.spent + cost, available: r.available - cost } : r))
+  return useMutation({
+    mutationFn: async (reward: Reward) => {
+      await ready()
+      return q<Redemption>(supabase.rpc('redeem_reward', { p_reward: reward.id }))
+    },
+    onMutate: (reward) => { patch(reward.cost) },
+    onError: (_e, reward) => { patch(-reward.cost) },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['points'] })
+      qc.invalidateQueries({ queryKey: ['redemptions'] })
+      qc.invalidateQueries({ queryKey: ['badges'] })
+    },
+  })
+}
+
+export function useBadges(profileId?: string | null) {
+  const { profileId: me, ready } = useSession()
+  const who = profileId ?? me
+  return useQuery({
+    queryKey: ['badges', who], enabled: useJoined() && !!who, refetchOnMount: true, staleTime: 60_000,
+    queryFn: async () => {
+      await ready()
+      return num((await q<Badge[] | null>(supabase.rpc('my_badges', { p_profile: who }))) ?? [], ['progress', 'goal'])
+    },
+  })
+}
+
+// ---------------------------------------------------------------------
+// Fase 4: administración. Las listas incluyen lo archivado (para restaurar).
+// Tras cada cambio se recarga el snapshot: la app de quien administra queda al día
+// sin esperar al tiempo real (que igual llega al resto de los teléfonos).
+// ---------------------------------------------------------------------
+
+type AdminTable = 'tasks' | 'zones' | 'rewards' | 'profiles'
+
+export function useAdminList<T>(table: AdminTable) {
+  const me = useMe()
+  return useQuery({
+    queryKey: ['admin', table], enabled: useJoined() && me?.role === 'admin', refetchOnMount: true, staleTime: 30_000,
+    queryFn: async () => {
+      const rows = await q<(T & { sort_order: number })[]>(supabase.from(table).select(table === 'tasks' ? '*, task_fields(*)' : '*')
+        .order('sort_order').order(table === 'rewards' ? 'cost' : 'name'))
+      if (table === 'profiles') return num(rows as unknown as Profile[], ['points_multiplier']) as unknown as T[]
+      if (table === 'tasks') return (rows as unknown as Task[]).map((t) => ({ ...t, task_fields: [...t.task_fields].sort((a, b) => a.sort_order - b.sort_order) })) as unknown as T[]
+      return rows as T[]
+    },
+  })
+}
+
+export function useDevices() {
+  const me = useMe()
+  return useQuery({
+    queryKey: ['admin', 'devices'], enabled: useJoined() && me?.role === 'admin', refetchOnMount: true, staleTime: 30_000,
+    queryFn: () => q<import('./types').Device[]>(supabase.from('devices').select('*').order('last_seen_at', { ascending: false })),
+  })
+}
+
+/** Ejecuta un cambio de administración y deja la caché al día. */
+export function useAdmin() {
+  const qc = useQueryClient()
+  const { profileId, ready } = useSession()
+  return useMutation({
+    mutationFn: async (fn: () => PromiseLike<{ data: unknown; error: unknown }>) => { await ready(); return q<unknown>(fn()) },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin'] })
+      qc.invalidateQueries({ queryKey: ['redemptions'] })
+      void loadSnapshot(qc, profileId).catch(() => {})
+    },
+  })
+}
+
+/** Editar o borrar cualquier registro (solo admin). Los totales los ajustan los triggers. */
+export function useAdminLog() {
+  const qc = useQueryClient()
+  const { profileId, ready } = useSession()
+  const after = () => {
+    refreshStreaksSoon(qc)
+    ANALYSIS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
+    void loadSnapshot(qc, profileId).catch(() => {})
+  }
+  const save = useMutation({
+    mutationFn: async (v: { id: string; points: number; zone_id: string | null }) => {
+      await ready()
+      const rows = await q<Log[]>(supabase.from('logs').update({ points: v.points, zone_id: v.zone_id }).eq('id', v.id).select('id'))
+      if (!rows.length) throw new Error('No se pudo guardar: el registro ya no existe o no tienes permiso.')
+    },
+    onSuccess: after,
+  })
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      await ready()
+      ownIds.add(id)   // el snapshot ya lo descuenta: ignorar el eco del tiempo real
+      const rows = await q<Log[]>(supabase.from('logs').delete().eq('id', id).select('id'))
+      if (!rows.length) { ownIds.delete(id); throw new Error('No se pudo eliminar: el registro ya no existe o no tienes permiso.') }
+    },
+    onSuccess: after,
+  })
+  return { save, remove }
 }
