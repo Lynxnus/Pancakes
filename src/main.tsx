@@ -33,7 +33,11 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
       <PersistQueryClientProvider client={queryClient}
-        persistOptions={{ persister, maxAge: 1000 * 60 * 60 * 24 * 7, buster: __APP_VERSION__ }}>
+        persistOptions={{
+          persister, maxAge: 1000 * 60 * 60 * 24 * 7, buster: __APP_VERSION__,
+          // Historial y detalle de días no se guardan: pueden ser grandes y se piden al abrirlos.
+          dehydrateOptions: { shouldDehydrateQuery: (q) => q.state.status === 'success' && !['history', 'day'].includes(String(q.queryKey[0])) },
+        }}>
         <SessionProvider>
           <RouterProvider router={router} />
         </SessionProvider>

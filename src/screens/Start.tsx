@@ -41,7 +41,7 @@ function Message({ title, body, action }: { title: string; body: string; action?
 }
 
 function ProfilePicker() {
-  const { data: profiles, isLoading } = useProfiles()
+  const { data: profiles, isLoading, refetch } = useProfiles(true)
   const { enterProfile } = useSession()
   const go = useGo()
   const [err, setErr] = useState<string | null>(null)
@@ -68,7 +68,7 @@ function ProfilePicker() {
               try {
                 const r = await enterProfile(p.id)
                 if (r === 'ok') go('/app', { replace: true, kind: 'fade' })
-              } catch (e) { setErr(errMsg(e)) } finally { setBusy(null) }
+              } catch (e) { setErr(errMsg(e)); void refetch() } finally { setBusy(null) }
             }}>
             <Avatar name={p.name} color={p.color} size={96} />
             <span className="t-lg">{p.name}</span>
