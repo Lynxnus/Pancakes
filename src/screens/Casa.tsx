@@ -1,7 +1,7 @@
 import { MeButton } from '../components/ProfileSheets'
 import { useFeed, useMe, useProfiles, useToggleReaction, useZones } from '../lib/data'
 import { ago } from '../lib/dates'
-import { haptic, useEnterClass } from '../lib/native'
+import { haptic, useEnterClass, useGo } from '../lib/native'
 import type { FeedLog, ReactionKind } from '../lib/types'
 import { Avatar } from '../components/Avatar'
 import { Icon } from '../components/Icon'
@@ -15,11 +15,23 @@ const KINDS: { kind: ReactionKind; icon: string; label: string }[] = [
 export function Casa() {
   const { data: feed, isLoading } = useFeed()
   const enter = useEnterClass('casa')
+  const go = useGo()
 
   return (
     <main className={`screen with-tabs ui ${enter}`} style={{ paddingTop: 0 }}>
       <div className="large-title row gap-12"><h1 className="grow">Casa</h1><MeButton size={40} /></div>
-      <p className="t-body mute" style={{ marginBottom: 14 }}>Actividad reciente</p>
+      <button type="button" className="card tap row gap-12" style={{ padding: '10px 14px', margin: '4px 0 16px' }}
+        onClick={() => { haptic(); go('/resumen') }}>
+        <div style={{ width: 44, height: 44, borderRadius: 14, background: 'var(--acc)', boxShadow: '0 3px 0 var(--acc-d)', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+          <Icon name="trophy" size={24} color="var(--acc-ink)" stroke={2.6} />
+        </div>
+        <div className="grow">
+          <div className="t-sm">Resumen de la semana</div>
+          <div className="t-cap">Quién destacó y qué días se ayudó más</div>
+        </div>
+        <Icon name="next" size={22} />
+      </button>
+      <p className="t-label" style={{ marginBottom: 10 }}>Actividad reciente</p>
       <div className="stack gap-10">
         {isLoading && !feed && [0, 1, 2].map((i) => <div key={i} className="card skeleton" style={{ height: 104, border: 0, boxShadow: 'none' }} />)}
         {feed?.map((l, i) => <FeedItem key={l.id} log={l} i={i} />)}

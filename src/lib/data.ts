@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { useSession } from './session'
@@ -17,6 +17,13 @@ async function q<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promise<
 
 const num = <T extends object>(rows: T[], keys: (keyof T)[]) =>
   rows.map((r) => { const o = { ...r }; for (const k of keys) (o[k] as unknown) = Number(r[k]); return o })
+
+/**
+ * Versión de la FORMA de los datos guardados en el teléfono. Subirla solo cuando cambie la
+ * estructura de alguna consulta (columnas, tipos, claves). Si no cambia, las actualizaciones
+ * de la app conservan la caché y la app abre al instante con los últimos datos.
+ */
+export const CACHE_VERSION = 'datos-1'
 
 const FEED_COLS = 'id, profile_id, task_id, task_name, task_icon, base_points, multiplier, points, featured, zone_id, note, logged_on, created_at, reactions(*)'
 const FEED_MAX = 40
@@ -66,9 +73,10 @@ export function useHousehold() {
   })
 }
 
-export function useProfiles() {
+/** `fresh`: pedir siempre al servidor al montar (pantallas fuera de la sincronización, como "¿Quién eres?"). */
+export function useProfiles(fresh = false) {
   return useQuery({
-    queryKey: ['profiles'], enabled: useJoined(),
+    queryKey: ['profiles'], enabled: useJoined(), ...(fresh ? { refetchOnMount: 'always' as const } : {}),
     queryFn: async () => num(
       await q<Profile[]>(supabase.from('profiles').select('*').eq('archived', false).order('sort_order').order('created_at')),
       ['points_multiplier'],
@@ -292,6 +300,7 @@ export function useRegister() {
         qc.setQueryData<FeedLog[]>(['feed'], (old) => old?.map((l) => l.id === ctx.temp.id ? real : l))
       }
       refreshStreaksSoon(qc)
+      ANALYSIS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
     },
     onError: (_e, _v, ctx) => { if (ctx) applyLog(qc, ctx.temp, -1, profileId) },
     onSettled: () => { registering-- },
@@ -317,6 +326,7 @@ export function useUndo() {
     onSuccess: () => {
       refreshStreaksSoon(qc)
       qc.invalidateQueries({ queryKey: ['myStats'] })   // días y últimas respuestas exactos
+      ANALYSIS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
     },
   })
 }
@@ -343,12 +353,15 @@ export function useToggleReaction() {
 // Sincronización: carga única + tiempo real aplicado a la caché
 // ---------------------------------------------------------------------
 
+// Vistas de análisis: solo se recargan las que están en pantalla.
+const ANALYSIS = ['heat', 'day', 'stats', 'summary', 'history']
+
 const INVALIDATE: Record<string, string[]> = {
   redemptions: ['points'],
   profiles: ['profiles', 'leaderboard', 'points', 'streaks'],
-  tasks: ['tasks'],
+  tasks: ['tasks', 'summary'],
   task_fields: ['tasks'],
-  zones: ['zones'],
+  zones: ['zones', 'stats'],
   rewards: ['rewards'],
   household: ['household'],
 }
@@ -382,14 +395,16 @@ export function useDataSync() {
         if (log.profile_id === me.current && registering > 0) return   // nuestro registro en curso
         applyLog(qc, { ...log, reactions: [] }, 1, me.current)
         refreshStreaksSoon(qc)
+        invalidate(ANALYSIS)
       } else if (p.eventType === 'DELETE') {
         const old = p.old as Log
         if (!old.id || ownIds.has(old.id)) return
         if (old.points == null) { invalidate(['feed', 'leaderboard', 'points', 'housePoints']); return }
         applyLog(qc, { ...old, reactions: [] }, -1, me.current)
         refreshStreaksSoon(qc)
+        invalidate(ANALYSIS)
       } else {
-        invalidate(['feed', 'leaderboard', 'points', 'housePoints', 'streaks'])   // edición del admin
+        invalidate(['feed', 'leaderboard', 'points', 'housePoints', 'streaks', ...ANALYSIS])   // edición del admin
       }
     }
     const onReaction = (p: RealtimePostgresChangesPayload<Reaction>) => {
@@ -422,4 +437,87 @@ export function useDataSync() {
 
     return () => { off(); clearTimeout(timer); void supabase.removeChannel(channel) }
   }, [status, qc, refresh])
+}
+
+// ---------------------------------------------------------------------
+// Análisis (fase 2): el servidor agrega, el teléfono solo recibe resultados
+// ---------------------------------------------------------------------
+
+export interface DayActivity { day: string; logs: number; points: number; people: number }
+export interface StatsRange {
+  by_person: { profile_id: string; logs: number; points: number; top_task: string | null }[]
+  by_task: { task_id: string | null; name: string; icon: string; logs: number; people: Record<string, number> }[]
+  by_zone: { zone_id: string; name: string; logs: number }[]
+  total_logs: number; total_points: number
+}
+export interface WeeklySummary {
+  from: string; to: string; total_logs: number; total_points: number
+  people: { profile_id: string; points: number; logs: number }[]
+  most_task: { task_id: string; name: string; icon: string; logs: number } | null
+  least_task: { task_id: string; name: string; icon: string; logs: number } | null
+  days: { day: string; logs: number; points: number }[]
+}
+
+export function useDailyActivity(from: string, to: string) {
+  return useQuery({
+    queryKey: ['heat', from, to], enabled: useJoined(), refetchOnMount: true, staleTime: 60_000,
+    queryFn: async () => num(await q<DayActivity[]>(supabase.rpc('daily_activity', { p_from: from, p_to: to })), ['logs', 'points', 'people']),
+  })
+}
+
+export function useDayLogs(day: string | null) {
+  return useQuery({
+    queryKey: ['day', day], enabled: useJoined() && !!day, refetchOnMount: true, staleTime: 60_000,
+    queryFn: () => q<FeedLog[]>(supabase.from('logs').select(FEED_COLS).eq('logged_on', day!).order('created_at', { ascending: false })),
+  })
+}
+
+export function useStats(from: string, to: string) {
+  return useQuery({
+    queryKey: ['stats', from, to], enabled: useJoined(), refetchOnMount: true, staleTime: 60_000,
+    queryFn: () => q<StatsRange>(supabase.rpc('stats_range', { p_from: from, p_to: to })),
+  })
+}
+
+export function useWeeklySummary(from: string) {
+  return useQuery({
+    queryKey: ['summary', from], enabled: useJoined(), refetchOnMount: true, staleTime: 60_000,
+    queryFn: () => q<WeeklySummary>(supabase.rpc('weekly_summary', { p_from: from })),
+  })
+}
+
+export interface HistoryFilters { profile?: string; task?: string; from?: string; to?: string }
+const PAGE = 30
+
+function historyQuery(f: HistoryFilters, cols: string) {
+  let qb = supabase.from('logs').select(cols)
+  if (f.profile) qb = qb.eq('profile_id', f.profile)
+  if (f.task) qb = qb.eq('task_id', f.task)
+  if (f.from) qb = qb.gte('logged_on', f.from)
+  if (f.to) qb = qb.lte('logged_on', f.to)
+  return qb.order('created_at', { ascending: false }).order('id', { ascending: false })
+}
+
+/** Historial paginado por cursor: nunca baja todo de una vez. */
+export function useHistory(f: HistoryFilters) {
+  return useInfiniteQuery({
+    queryKey: ['history', f], enabled: useJoined(), refetchOnMount: true, staleTime: 60_000,
+    initialPageParam: null as { created_at: string; id: string } | null,
+    queryFn: async ({ pageParam }) => {
+      let qb = historyQuery(f, FEED_COLS)
+      if (pageParam) qb = qb.or(`created_at.lt.${pageParam.created_at},and(created_at.eq.${pageParam.created_at},id.lt.${pageParam.id})`)
+      return q<FeedLog[]>(qb.limit(PAGE))
+    },
+    getNextPageParam: (last) => last.length < PAGE ? null : { created_at: last[last.length - 1].created_at, id: last[last.length - 1].id },
+  })
+}
+
+/** Todos los registros de un filtro, en bloques de 1000 (para exportar). */
+export async function fetchAllForExport(f: HistoryFilters): Promise<Log[]> {
+  const out: Log[] = []
+  for (let from = 0; ; from += 1000) {
+    const rows = await q<Log[]>(historyQuery(f, '*').range(from, from + 999))
+    out.push(...rows)
+    if (rows.length < 1000) return out
+  }
 }

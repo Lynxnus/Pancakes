@@ -15,6 +15,7 @@ import { Casa } from './screens/Casa'
 import { Mapa } from './screens/Mapa'
 import { Register, TaskDetail } from './screens/Register'
 import { Celebrate } from './screens/Celebrate'
+import { Resumen } from './screens/Resumen'
 
 function Root() {
   return (<><Suspense fallback={<Splash />}><Outlet /></Suspense><UpdatePrompt /><OfflineBadge /></>)
@@ -57,6 +58,7 @@ export const router = createBrowserRouter([
           { path: '/registrar', element: <Register /> },
           { path: '/registrar/:id', element: <TaskDetail /> },
           { path: '/celebrar', element: <Celebrate /> },
+          { path: '/resumen', element: <Resumen /> },
         ],
       },
       { path: '*', element: <Navigate to="/" replace /> },

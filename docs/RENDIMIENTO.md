@@ -31,7 +31,7 @@ Estado: [hecho] en v1.1 · [hecho v1.2] · [migración] requiere ejecutar SQL nu
 20. [hecho v1.2] Deshacer también debería quitar el registro de la pantalla antes de que responda el servidor.
 21. [hecho v1.2] `myLogs` baja hasta 500 registros por persona para calcular favoritas y respuestas por defecto. Una función que devuelva solo conteos y últimas respuestas pesaría 50 veces menos.
 22. [hecho] "Hoy" se recalcula a la medianoche y al volver a la app.
-23. [pendiente] Historial (fase 2) con paginación por cursor desde el inicio, nunca "traer todo".
+23. [hecho v1.3] Historial (fase 2) con paginación por cursor desde el inicio, nunca "traer todo".
 24. [pendiente] Precargar en reposo los datos de la pantalla siguiente (Mapa al abrir Ranking).
 
 ## Render y animación

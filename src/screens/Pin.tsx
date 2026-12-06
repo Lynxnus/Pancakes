@@ -9,11 +9,17 @@ import { PinPad } from '../components/PinPad'
 
 export function Pin() {
   const { id } = useParams()
-  const { data: profiles } = useProfiles()
+  const { data: profiles, refetch } = useProfiles(true)
   const { enterProfile } = useSession()
   const go = useGo()
   const profile = profiles?.find((p) => p.id === id)
-  const check = useCallback((pin: string) => enterProfile(id!, pin), [enterProfile, id])
+  const check = useCallback(async (pin: string) => {
+    try { return await enterProfile(id!, pin) }
+    catch (e) {
+      if (/Perfil no encontrado/.test(String((e as Error).message))) { await refetch(); go('/', { replace: true, kind: 'pop' }) }
+      throw e
+    }
+  }, [enterProfile, id, refetch, go])
   const onOk = useCallback(() => go('/app', { replace: true, kind: 'fade' }), [go])
 
   if (profiles && !profile) return <Navigate to="/" replace />

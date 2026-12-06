@@ -2,7 +2,10 @@
 
 Plataforma familiar para registrar las tareas del hogar con puntos. React + TypeScript + Vite, Supabase (Postgres + tiempo real), pensada para sentirse nativa en Safari de iPhone,
 
-## Estado: Fase 1 de 4 (v1.2)
+## Estado: Fases 1 y 2 de 4 (v1.3)
+
+v1.3 (fase 2): pestaña Mapa con mapa de calor y detalle por día, estadísticas por persona, tarea y zona (7/30/90 días), historial filtrable con scroll infinito, exportar CSV para Excel, resumen semanal desde Casa. Migración `20261207000000_analisis.sql`.
+
 
 v1.2: migración de rendimiento (`20261206000000_rendimiento.sql`), carga única al abrir, tiempo real aplicado directo en pantalla, deshacer instantáneo, estadísticas livianas del perfil.
 
@@ -12,7 +15,7 @@ v1.1: hojas fluidas, cambio rápido de perfil desde el avatar (todas las pestañ
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Esquema completo y RLS, armazón nativo (PWA), primer uso, vincular teléfono, perfiles, PIN, registrar con detalles, celebración, deshacer, ranking semana/mes/total, racha, mascota, feed con reacciones, tiempo real | Hecha |
-| 2 | Mapa de calor, estadísticas por persona/tarea/zona, historial filtrable, resumen semanal, exportar CSV | Pendiente (la pestaña Mapa muestra un aviso) |
+| 2 | Mapa de calor, estadísticas por persona/tarea/zona, historial filtrable, resumen semanal, exportar CSV | Hecha (v1.3) |
 | 3 | Mi perfil, premios y canje, insignias | Pendiente (el backend ya canjea: `redeem_reward`) |
 | 4 | Panel de administración: perfiles, tareas y campos, zonas, premios, tarea destacada, edición de registros | Pendiente (hoy se edita desde el panel de Supabase) |
 
@@ -23,7 +26,7 @@ Mientras no exista el panel de administración, la tarea destacada, los perfiles
 ### 1. Supabase
 1. Crea un proyecto en supabase.com (región São Paulo, la más cercana a Chile).
 2. Authentication > Sign In / Providers: activa **Allow anonymous sign-ins**. Cada teléfono entra como usuario anónimo y luego se vincula a la casa con un código.
-3. SQL Editor: pega y ejecuta, en orden, cada archivo de `supabase/migrations/` (`20261205000000_init.sql`, luego `20261206000000_rendimiento.sql`).
+3. SQL Editor: pega y ejecuta, en orden, cada archivo de `supabase/migrations/` (`20261205000000_init.sql`, `20261206000000_rendimiento.sql`, `20261207000000_analisis.sql`, `20261208000000_protecciones.sql`).
    Con la CLI: `supabase link --project-ref TU_REF` y luego `supabase db push`.
 4. Project Settings > API: copia la URL y la clave pública (anon / publishable). Nunca uses la `service_role` en la app.
 
@@ -89,3 +92,26 @@ src/screens/           pantallas
 - Zona y sí/no son obligatorias al registrar (las estadísticas por zona dependen de eso); la nota es opcional.
 - Reacciones: solo a registros de otra persona.
 - "Recordar mi perfil en este teléfono" viene activado.
+
+## Análisis (fase 2)
+
+- Todo se calcula en Postgres (`daily_activity`, `stats_range`, `weekly_summary`); el teléfono recibe resultados agregados de pocos KB aunque haya años de registros.
+- El historial se pagina de a 30 por cursor; la exportación baja de a 1.000 filas y solo cuando se pide.
+- Vista, rango y filtros viven en la URL: volver atrás o recargar los conserva, y el resumen abre el historial ya filtrado por esa semana.
+- CSV con separador `;` y BOM UTF-8: Excel en español lo abre bien con doble clic. En el iPhone se abre la hoja de compartir (Archivos, Mail, WhatsApp).
+- Los colores de perfil no se distinguen bien entre sí para personas con daltonismo; por eso ningún gráfico depende solo del color: cada tramo lleva inicial y número.
+- "Casi nadie atiende": zonas con menos del 5% de los registros del periodo (incluye las que tienen 0).
+- "Siempre la misma persona": una tarea hecha 3 o más veces donde una persona hizo el 70% o más.
+
+## Recuperación
+
+- **Se borró el perfil administrador** (la app dice "Perfil no encontrado"): en SQL Editor crea uno nuevo
+  ```sql
+  with nuevo as (insert into profiles (name, color, role, has_pin, sort_order)
+                 values ('Nombre', '#FF9600', 'admin', true, 0) returning id)
+  insert into profile_secret (profile_id, pin_hash)
+  select id, extensions.crypt('1234', extensions.gen_salt('bf', 8)) from nuevo;
+  ```
+- **Se olvidó un PIN**: `update profile_secret set pin_hash = extensions.crypt('1234', extensions.gen_salt('bf', 8)), failed_count = 0, locked_until = null where profile_id = 'ID';`
+- **Se perdió el código de la casa**: `update household_secret set join_code_hash = extensions.crypt('NUEVOCOD', extensions.gen_salt('bf', 8)) where id = 1;` (8 caracteres, mayúsculas y números, sin O/0/I/1/L).
+- Desde v1.3.1 la base de datos impide borrar al último administrador o el PIN de un perfil que lo usa, también desde el Table Editor.
