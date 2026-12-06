@@ -8,12 +8,13 @@ import { OfflineBadge, UpdatePrompt } from './components/Status'
 import { Start, Splash } from './screens/Start'
 // Solo se usan la primera vez en cada teléfono: se cargan bajo demanda.
 const Setup = lazy(() => import('./screens/Setup').then((m) => ({ default: m.Setup })))
+const NuevoPerfil = lazy(() => import('./screens/NuevoPerfil').then((m) => ({ default: m.NuevoPerfil })))
 const Join = lazy(() => import('./screens/Join').then((m) => ({ default: m.Join })))
 import { Pin } from './screens/Pin'
 import { Ranking } from './screens/Ranking'
 import { Casa } from './screens/Casa'
 import { Mapa } from './screens/Mapa'
-import { Register, TaskDetail } from './screens/Register'
+import { Approve, Register, TaskDetail } from './screens/Register'
 import { Celebrate } from './screens/Celebrate'
 import { Resumen } from './screens/Resumen'
 import { Insignias, Perfil, Premios } from './screens/Perfil'
@@ -61,6 +62,7 @@ export const router = createBrowserRouter([
       { path: '/bienvenida', element: <Setup /> },
       { path: '/vincular', element: <Join /> },
       { path: '/pin/:id', element: <Pin /> },
+      { path: '/nuevo-perfil', element: <NuevoPerfil /> },
       {
         element: <RequireProfile />,
         children: [
@@ -75,6 +77,7 @@ export const router = createBrowserRouter([
           },
           { path: '/registrar', element: <Register /> },
           { path: '/registrar/:id', element: <TaskDetail /> },
+          { path: '/registrar/:id/aprobar', element: <Approve /> },
           { path: '/celebrar', element: <Celebrate /> },
           { path: '/resumen', element: <Resumen /> },
           { path: '/perfil', element: <Perfil /> },

@@ -53,7 +53,7 @@ export function Stepper({ value, onChange, min, max, step = 1, label }: {
       <input className="input num" inputMode="numeric" pattern="[0-9]*" aria-label={label}
         style={{ width: 96, textAlign: 'center', fontSize: 24, fontWeight: 900, padding: '8px 10px' }}
         value={Number.isFinite(value) ? String(value) : ''}
-        onChange={(e) => { const n = parseInt(e.target.value.replace(/\D/g, ''), 10); onChange(Number.isNaN(n) ? min : Math.min(max, n)) }}
+        onChange={(e) => { const n = parseInt(e.target.value.replace(/\D/g, ''), 10); onChange(Number.isNaN(n) ? clamp(0) : Math.min(max, n)) }}
         onBlur={() => onChange(clamp(value))} />
       <button type="button" className="iconbtn" aria-label="Más" disabled={value >= max}
         onClick={() => { haptic(); onChange(clamp(value + step)) }}><Icon name="plus" size={20} /></button>

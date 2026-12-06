@@ -308,6 +308,32 @@ export function useRegister() {
   })
 }
 
+export type ApprovalResult = { status: 'ok'; log: Log } | { status: 'wrong_pin' } | { status: 'locked' }
+
+/**
+ * Registro con aprobación: otra persona escribe su PIN. No es optimista
+ * (un PIN incorrecto no debe mostrar puntos); se aplica a la caché al confirmar.
+ */
+export function useRegisterApproved() {
+  const qc = useQueryClient()
+  const { ready, profileId } = useSession()
+  return useMutation({
+    mutationFn: async (v: Omit<RegisterVars, 'preview'> & { pin: string }) => {
+      await ready()
+      return q<ApprovalResult>(supabase.rpc('register_approved', { p_task: v.taskId, p_answers: v.answers, p_note: v.note, p_pin: v.pin }))
+    },
+    onMutate: () => { registering++ },
+    onSettled: () => { registering-- },
+    onSuccess: (r) => {
+      if (r.status !== 'ok') return
+      ownIds.add(r.log.id)
+      applyLog(qc, { ...r.log, reactions: [] }, 1, profileId)
+      refreshStreaksSoon(qc)
+      ANALYSIS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }))
+    },
+  })
+}
+
 export function useUndo() {
   const qc = useQueryClient()
   const { profileId } = useSession()

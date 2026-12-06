@@ -1,4 +1,4 @@
-# CLAUDE.md — Pancakes (CLD Pancakes v1.4)
+# CLAUDE.md — Pancakes (CLD Pancakes v1.6)
 
 Contexto para continuar el desarrollo. Escrito al traspasar el proyecto desde un chat de Claude.
 Leer completo antes del primer cambio. Detalles de puesta en marcha en `README.md`; plan de rendimiento en `docs/RENDIMIENTO.md`.
@@ -10,7 +10,7 @@ Plataforma familiar para registrar las tareas del hogar de **una sola casa** con
 ### Premisas del producto (no romperlas)
 
 - **No hay estados por tarea** (pendiente, asignada, vencida, completada) ni calendario de tareas por hacer ni asignaciones. Todo lo que figura es siempre posible; el sistema solo registra lo que la gente dice que hizo.
-- **No hay verificación ni aprobación de registros.** Las personas siempre tienen incentivo para registrar.
+- **Aprobación opcional (v1.6, pedida por el usuario):** si el admin activa `household.approval_required`, un registro solo se guarda cuando OTRA persona escribe su PIN en el teléfono (sin elegir usuario; el servidor busca de quién es). No hay pendientes, rechazo ni cola: se aprueba en el momento o no se guarda. Desactivada, todo funciona como antes.
 - Los registros **guardan los puntos otorgados en ese momento**: cambiar el puntaje de una tarea no reescribe el historial.
 - **Puntos totales** (definen el ranking) separados de **puntos disponibles** (se gastan en premios). Canjear nunca baja a nadie del ranking.
 - Cuando algo no esté especificado: la opción más simple que respete estas premisas, y decirle al usuario qué se decidió. Si algo contradice las premisas, no se agrega.
@@ -20,8 +20,8 @@ Plataforma familiar para registrar las tareas del hogar de **una sola casa** con
 - Escribe en español (Chile). **Toda la interfaz y toda la comunicación en español.** Sin emojis, sin formato excesivo.
 - Quiere franqueza: señalar errores y alternativas reales, no complacencia (tampoco inventar problemas).
 - Trabaja en **Windows**; la app se usa en **iPhone con Safari**, principalmente instalada en la pantalla de inicio. Varias personas pueden compartir un teléfono.
-- Convención de nombres para carpetas/archivos principales que se entregan: `CLD [Proyecto] v[X].[Y]` (p. ej. `CLD Pancakes v1.4`). No aplica a archivos internos.
-- Versión actual: **1.4.0** (`package.json`). Subir la versión en cada entrega (no borra la caché del teléfono; eso lo controla `CACHE_VERSION`).
+- Convención de nombres para carpetas/archivos principales que se entregan: `CLD [Proyecto] v[X].[Y]` (p. ej. `CLD Pancakes v1.6`). No aplica a archivos internos.
+- Versión actual: **1.6.0** (`package.json`). Subir la versión en cada entrega (no borra la caché del teléfono; eso lo controla `CACHE_VERSION`).
 
 ## Despliegue y entorno (no cambiar sin preguntar)
 
@@ -48,6 +48,8 @@ supabase/migrations/
   20261207000000_analisis.sql      daily_activity, stats_range, weekly_summary, índice de historial
   20261208000000_protecciones.sql  no borrar último admin ni PIN en uso (también desde Table Editor)
   20261209000000_perfil_admin.sql  create_profile, save_task, set_sort_order, my_badges, guarda de INSERT en profiles, rewards en home_snapshot
+  20261211000000_aprobacion.sql    v1.6: approval_required, logs.approved_by, register_approved (PIN ajeno, 5 fallos = 60 s por teléfono), insert_log_core privado
+  20261210000000_perfiles_factores.sql  v1.5: cualquier teléfono crea miembros (x1); preguntas 'choice' con puntos y yes_points; register_log suma esos extras
 tests/sql/                         pruebas de BD contra Postgres local (ver "Verificación")
 src/lib/
   supabase.ts   cliente y errMsg()
@@ -117,6 +119,19 @@ Lienzo de diseño con todas las pantallas (incluidas las de fases 3 y 4): https:
 | 2 | Mapa de calor, estadísticas persona/tarea/zona, historial, CSV, resumen semanal | Hecha (v1.3) |
 | 3 | Mi perfil, premios y canje, insignias | Hecha (v1.4) |
 | 4 | Panel de administración | Hecha (v1.4) |
+
+**Decisiones v1.6**
+- Flujo: TaskDetail muestra "Solicitar aprobación" → `/registrar/:id/aprobar` (resumen + "Aprobar" → hoja con PinPad). Las respuestas viven en `drafts` (Register.tsx) para sobrevivir al ir y volver.
+- `useRegisterApproved` NO es optimista: aplica el registro a la caché solo cuando el servidor confirma (un PIN malo no debe mostrar puntos).
+- El PIN propio nunca aprueba. Perfiles sin PIN no pueden aprobar. Con aprobación activa, `register_log` se niega.
+- `approved_by` se guarda pero aún no se muestra en el feed.
+- Navegar con `useGo` a una pantalla nueva fuera de /app la abre arriba (antes heredaba el desplazamiento: la celebración salía cortada arriba).
+- `syncScrollLock` (Sheet.tsx): el bloqueo de desplazamiento solo se aplica si hay una hoja presente y se recalcula al navegar.
+
+**Decisiones v1.5**
+- Crear perfil sin administrar: `/nuevo-perfil` (desde "¿Quién eres?" y el selector). Siempre miembro x1; rol y multiplicador los cambia el admin.
+- Puntaje por respuestas: base = puntos de la tarea + extra de "Sí" + puntos de la opción elegida (mínimo 1); luego × destacada × multiplicador. `base_points` guarda la base ajustada. `predictPoints` replica la regla.
+- Bloqueo de scroll de hojas: contador global en `Sheet.tsx` (antes, dos hojas solapadas dejaban `overflow: hidden` pegado y la pantalla siguiente no deslizaba).
 
 **Pendientes y decisiones abiertas tras v1.4**
 - Canjes en el feed de Casa: no se agregaron (el feed y `applyLog` son solo de registros). Hoy se ven en Premios (los propios) y en Administración > Premios (todos).

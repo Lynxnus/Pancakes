@@ -30,6 +30,24 @@ export function useSheet(name: string) {
   return { open, show, hide, swap }
 }
 
+// Bloqueo del scroll del documento con contador: si una hoja se abre mientras otra
+// todavía anima su salida, guardar y restaurar el valor anterior dejaba la página
+// bloqueada para siempre (no se podía deslizar, p. ej. en "Nuevo perfil").
+let locks = 0
+/** El fondo solo se bloquea si de verdad hay una hoja en pantalla: así nunca queda pegado. */
+export function syncScrollLock() {
+  const on = locks > 0 && !!document.querySelector('.sheet')
+  document.documentElement.style.overflow = on ? 'hidden' : ''
+}
+function lockScroll(d: 1 | -1) {
+  locks = Math.max(0, locks + d)
+  syncScrollLock()
+  if (d < 0) setTimeout(syncScrollLock, 0)
+}
+if (typeof window !== 'undefined') {
+  for (const ev of ['popstate', 'pageshow', 'focus']) window.addEventListener(ev, () => setTimeout(syncScrollLock, 50))
+}
+
 // Curva de las hojas de iOS: arranca rápido y se asienta sin rebote.
 const EASE = 'cubic-bezier(.32,.72,0,1)'
 const IN_MS = 460
@@ -82,10 +100,8 @@ export function Sheet({ open, onClose, label, children }: { open: boolean; onClo
   // Mientras está abierta, el documento no hace scroll (sin tocar el layout del body).
   useEffect(() => {
     if (!mounted) return
-    const html = document.documentElement
-    const prev = html.style.overflow
-    html.style.overflow = 'hidden'
-    return () => { html.style.overflow = prev }
+    lockScroll(1)
+    return () => lockScroll(-1)
   }, [mounted])
 
   const requestClose = useCallback(() => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { flushSync } from 'react-dom'
+import { syncScrollLock } from '../components/Sheet'
 
 // ---------------------------------------------------------------------
 // Entorno
@@ -38,8 +39,13 @@ export function useGo() {
   const navigate = useNavigate()
   return useCallback((to: string, opts: { kind?: NavKind; replace?: boolean; state?: unknown } = {}) => {
     withTransition(opts.kind ?? 'push', () => {
+      const from = window.location.pathname
       flushSync(() => navigate(to, { replace: opts.replace, state: opts.state }))
+      // Una pantalla nueva empieza arriba (las pestañas de /app recuerdan su propia posición).
+      const now = window.location.pathname
+      if (now !== from && !now.startsWith('/app')) window.scrollTo(0, 0)
     })
+    setTimeout(syncScrollLock, 450)
   }, [navigate])
 }
 
