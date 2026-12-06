@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useAdmin, useAdminList, useHousehold, useProfiles, useRedemptions, useTasks, useToday } from '../../lib/data'
+import { useAdmin, useAdminList, useAdminOverview, useHousehold, usePoints, useProfiles, useRedemptions, useTasks, useToday } from '../../lib/data'
 import { haptic, useBack, useKeyboardInset } from '../../lib/native'
 import { fmt } from '../../lib/points'
 import { ago } from '../../lib/dates'
@@ -8,7 +8,7 @@ import type { Redemption, Reward, Zone } from '../../lib/types'
 import { Icon, TaskTile } from '../../components/Icon'
 import { Archived, ConfirmSheet, ErrorText, MoveButtons, Stepper } from '../../components/Kit'
 import { Sheet, useSheet } from '../../components/Sheet'
-import { AdminScreen, useSortable } from './common'
+import { AdminScreen, useSortable, useWide } from './common'
 
 // ---------------------------------------------------------------------
 // Zonas (P19)
@@ -16,6 +16,7 @@ import { AdminScreen, useSortable } from './common'
 
 export function AdminZones() {
   const { data } = useAdminList<Zone>('zones')
+  const { data: ov } = useAdminOverview()
   const admin = useAdmin()
   const sheet = useSheet('zona')
   const [editing, setEditing] = useState<Zone | null>(null)
@@ -32,6 +33,7 @@ export function AdminZones() {
         {s.list.map((z, i) => (
           <div key={z.id} className="card list-row">
             <button type="button" className="grow t-sm" style={{ textAlign: 'left', minHeight: 44 }} disabled={s.sorting} onClick={() => open(z)}>{z.name}</button>
+            {ov && !s.sorting && <span className="t-cap num">{ov.zone_uses[z.id] ?? 0} registros</span>}
             {s.sorting ? <MoveButtons index={i} count={s.list.length} name={z.name} onMove={(to) => s.moveTo(i, to)} /> : <Icon name="next" size={18} />}
           </div>
         ))}
@@ -105,6 +107,8 @@ function NameSheet({ sheetName, title, initial, max, placeholder, onSave, onArch
 // ---------------------------------------------------------------------
 
 export function AdminRewards() {
+  const wide = useWide()
+  const { data: pts } = usePoints()
   const { data } = useAdminList<Reward>('rewards')
   const { data: recent } = useRedemptions(null, 30)
   const { data: profiles } = useProfiles()
@@ -117,20 +121,26 @@ export function AdminRewards() {
   const archived = data?.filter((r) => r.archived) ?? []
   const s = useSortable('rewards', active)
   const open = (r: Reward | null) => { haptic(); setEditing(r); sheet.show() }
+  const canRedeem = (cost: number) => {
+    if (!pts || !profiles) return ''
+    const who = profiles.filter((p) => (pts.find((x) => x.profile_id === p.id)?.available ?? 0) >= cost).map((p) => p.name)
+    return who.length ? `Pueden canjearlo hoy: ${who.join(', ')}` : 'Nadie alcanza todavía'
+  }
 
   return (
     <AdminScreen title="Premios" right={active.length > 1 ? s.toggle : undefined}
       cta={<button type="button" className="btn block lg" onClick={() => open(null)}><Icon name="plus" size={22} stroke={3.2} /> Nuevo premio</button>}>
-      <div className="stack gap-10">
+      <div className={wide ? 'desk-split' : ''}>
+      <div className={wide ? 'desk-list stack gap-10' : 'stack gap-10'}>
         {s.list.map((r, i) => (
           <div key={r.id} className="card list-row">
             <button type="button" className="grow stack" style={{ textAlign: 'left', minHeight: 44, justifyContent: 'center' }} disabled={s.sorting} onClick={() => open(r)}>
               <span className="t-sm">{r.name}</span>
+              <span className="t-cap">{canRedeem(r.cost)}</span>
             </button>
             {s.sorting ? <MoveButtons index={i} count={s.list.length} name={r.name} onMove={(to) => s.moveTo(i, to)} /> : <span className="pill num">{fmt(r.cost)} pts</span>}
           </div>
         ))}
-      </div>
       <ErrorText>{s.error ? errMsg(s.error) : null}</ErrorText>
       <Archived count={archived.length}>
         {archived.map((r) => (
@@ -141,8 +151,9 @@ export function AdminRewards() {
         ))}
       </Archived>
 
-      {recent && recent.length > 0 && <>
-        <h2 className="t-label" style={{ padding: '24px 0 10px' }}>Canjes recientes</h2>
+      </div>
+      {recent && recent.length > 0 && <div style={wide ? { flex: '2 1 320px', minWidth: 0 } : undefined}>
+        <h2 className="t-label" style={{ padding: wide ? '0 0 10px' : '24px 0 10px' }}>Canjes recientes</h2>
         <div className="card stack" style={{ padding: '4px 14px' }}>
           {recent.map((x, i) => (
             <div key={x.id} className="row gap-10" style={{ minHeight: 52, borderTop: i ? '2px solid var(--line-soft)' : undefined }}>
@@ -154,7 +165,8 @@ export function AdminRewards() {
             </div>
           ))}
         </div>
-      </>}
+      </div>}
+      </div>
 
       <NameSheet sheetName="premio" key={editing?.id ?? 'nuevo'} title={editing ? 'Editar premio' : 'Nuevo premio'}
         initial={editing?.name ?? ''} max={50} placeholder="Elegir la película" cost={editing?.cost ?? 100}

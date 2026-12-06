@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from 'react'
-import { Navigate, Outlet } from 'react-router-dom'
-import { useAdmin, useMe } from '../../lib/data'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import { useAdmin, useAdminList, useMe, useProfiles, useRewards, useZones } from '../../lib/data'
 import { useSession } from '../../lib/session'
-import { haptic } from '../../lib/native'
+import { haptic, useGo } from '../../lib/native'
 import { supabase } from '../../lib/supabase'
 import { TopBar } from '../../components/TopBar'
 import { PinPad } from '../../components/PinPad'
@@ -38,10 +38,93 @@ export function RequireAdmin() {
   return <Outlet />
 }
 
-/** Pantalla de administración: más ancha en escritorio (P24). */
+/** Escritorio (v1.8): ventana de al menos 1024 px y puntero fino. */
+const WIDE = '(min-width: 1024px)'
+export function useWide() {
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(WIDE).matches)
+  useEffect(() => {
+    const m = window.matchMedia(WIDE)
+    const on = () => setWide(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return wide
+}
+
+/** Atajo de teclado solo en escritorio; ignora lo que se escribe en campos (salvo con Ctrl/Cmd). */
+export function useShortcut(key: string, fn: () => void, opts: { mod?: boolean; enabled?: boolean } = {}) {
+  const { mod = false, enabled = true } = opts
+  useEffect(() => {
+    if (!enabled) return
+    const h = (e: KeyboardEvent) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement)?.tagName ?? '')
+      if (mod ? !(e.ctrlKey || e.metaKey) : (e.ctrlKey || e.metaKey || e.altKey || typing)) return
+      if (e.key.toLowerCase() !== key) return
+      e.preventDefault(); fn()
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [key, fn, mod, enabled])
+}
+
+function AdminNav() {
+  const { pathname } = useLocation()
+  const go = useGo()
+  const { data: tasks } = useAdminList<{ id: string; archived: boolean }>('tasks')
+  const { data: zones } = useZones()
+  const { data: rewards } = useRewards()
+  const { data: profiles } = useProfiles()
+  const items: [string, string, number | undefined][] = [
+    ['/admin/tareas', 'Tareas', tasks?.filter((t) => !t.archived).length],
+    ['/admin/zonas', 'Zonas', zones?.length],
+    ['/admin/premios', 'Premios y canjes', rewards?.length],
+    ['/admin/perfiles', 'Perfiles', profiles?.length],
+    ['/admin/registros', 'Registros', undefined],
+    ['/admin/casa', 'Casa y aprobación', undefined],
+    ['/admin/destacada', 'Tarea destacada', undefined],
+    ['/admin/telefonos', 'Teléfonos', undefined],
+  ]
+  return (
+    <nav className="admin-nav" aria-label="Administración">
+      <button type="button" className="admin-nav-head" onClick={() => go('/admin', { replace: true, kind: 'none' })}>
+        <span className="admin-logo">P</span>
+        <span className="stack"><span className="t-sm">Pancakes</span><span className="t-cap">Administración</span></span>
+      </button>
+      {items.map(([to, label, n]) => {
+        const on = pathname.startsWith(to)
+        return (
+          <button key={to} type="button" aria-current={on ? 'page' : undefined} className="admin-nav-item"
+            onClick={() => go(to, { replace: true, kind: 'none' })}>
+            <span>{label}</span>{n != null && <span className="num">{n}</span>}
+          </button>
+        )
+      })}
+      <button type="button" className="admin-nav-item" style={{ marginTop: 'auto' }} onClick={() => go('/app', { replace: true, kind: 'fade' })}>Volver a la app</button>
+      <p className="t-cap" style={{ padding: '8px 12px' }}>Atajos: <b>N</b> nueva · <b>/</b> buscar · <b>Ctrl+S</b> guardar</p>
+    </nav>
+  )
+}
+
+/** Pantalla de administración. En escritorio: barra lateral + contenido ancho, sin barra inferior. */
 export function AdminScreen({ title, right, children, cta, fallback = '/admin' }: {
   title: string; right?: ReactNode; children: ReactNode; cta?: ReactNode; fallback?: string
 }) {
+  const wide = useWide()
+  if (wide) {
+    return (
+      <div className="admin-desk ui">
+        <AdminNav />
+        <main className="admin-desk-main">
+          <header className="row gap-12" style={{ flexWrap: 'wrap', minHeight: 52 }}>
+            <h1 className="t-lg grow" style={{ fontSize: 28 }}>{title}</h1>
+            {right}
+          </header>
+          <div style={{ paddingTop: 12 }}>{children}</div>
+          {cta && <div style={{ maxWidth: 420, marginTop: 20 }}>{cta}</div>}
+        </main>
+      </div>
+    )
+  }
   return (
     <main className={`screen wide ui ${cta ? 'with-cta' : ''}`} style={cta ? undefined : { paddingBottom: 'calc(var(--sab) + 32px)' }}>
       <TopBar title={title} right={right} fallback={fallback} />

@@ -12,6 +12,8 @@ v1.6: aprobación de registros opcional (Administración > Aprobación de regist
 
 v1.7: el PIN de un perfil se pide solo la primera vez en cada teléfono (se puede volver a exigir desde Ajustes; cambiar el PIN lo exige en los demás teléfonos) y el cambio de perfil tiene animación. Migración `20261212000000_perfil_confiable.sql`.
 
+v1.8: administración pensada para escritorio (barra lateral, tablas editables, editor al costado, selección múltiple de registros, casa y aprobación en una pantalla, atajos de teclado). Migración `20261213000000_admin_escritorio.sql`.
+
 v1.3 (fase 2): pestaña Mapa con mapa de calor y detalle por día, estadísticas por persona, tarea y zona (7/30/90 días), historial filtrable con scroll infinito, exportar CSV para Excel, resumen semanal desde Casa. Migración `20261207000000_analisis.sql`.
 
 
@@ -34,7 +36,7 @@ Al crear la casa se cargan 5 zonas, 7 tareas y 3 premios de ejemplo; desde v1.4 
 ### 1. Supabase
 1. Crea un proyecto en supabase.com (región São Paulo, la más cercana a Chile).
 2. Authentication > Sign In / Providers: activa **Allow anonymous sign-ins**. Cada teléfono entra como usuario anónimo y luego se vincula a la casa con un código.
-3. SQL Editor: pega y ejecuta, en orden, cada archivo de `supabase/migrations/` (`20261205000000_init.sql`, `20261206000000_rendimiento.sql`, `20261207000000_analisis.sql`, `20261208000000_protecciones.sql`, `20261209000000_perfil_admin.sql`, `20261210000000_perfiles_factores.sql`, `20261211000000_aprobacion.sql`, `20261212000000_perfil_confiable.sql`).
+3. SQL Editor: pega y ejecuta, en orden, cada archivo de `supabase/migrations/` (`20261205000000_init.sql`, `20261206000000_rendimiento.sql`, `20261207000000_analisis.sql`, `20261208000000_protecciones.sql`, `20261209000000_perfil_admin.sql`, `20261210000000_perfiles_factores.sql`, `20261211000000_aprobacion.sql`, `20261212000000_perfil_confiable.sql`, `20261213000000_admin_escritorio.sql`).
    Con la CLI: `supabase link --project-ref TU_REF` y luego `supabase db push`.
 4. Project Settings > API: copia la URL y la clave pública (anon / publishable). Nunca uses la `service_role` en la app.
 

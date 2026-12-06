@@ -1,4 +1,4 @@
-# CLAUDE.md — Pancakes (CLD Pancakes v1.7)
+# CLAUDE.md — Pancakes (CLD Pancakes v1.8)
 
 Contexto para continuar el desarrollo. Escrito al traspasar el proyecto desde un chat de Claude.
 Leer completo antes del primer cambio. Detalles de puesta en marcha en `README.md`; plan de rendimiento en `docs/RENDIMIENTO.md`.
@@ -20,8 +20,8 @@ Plataforma familiar para registrar las tareas del hogar de **una sola casa** con
 - Escribe en español (Chile). **Toda la interfaz y toda la comunicación en español.** Sin emojis, sin formato excesivo.
 - Quiere franqueza: señalar errores y alternativas reales, no complacencia (tampoco inventar problemas).
 - Trabaja en **Windows**; la app se usa en **iPhone con Safari**, principalmente instalada en la pantalla de inicio. Varias personas pueden compartir un teléfono.
-- Convención de nombres para carpetas/archivos principales que se entregan: `CLD [Proyecto] v[X].[Y]` (p. ej. `CLD Pancakes v1.7`). No aplica a archivos internos.
-- Versión actual: **1.7.0** (`package.json`). Subir la versión en cada entrega (no borra la caché del teléfono; eso lo controla `CACHE_VERSION`).
+- Convención de nombres para carpetas/archivos principales que se entregan: `CLD [Proyecto] v[X].[Y]` (p. ej. `CLD Pancakes v1.8`). No aplica a archivos internos.
+- Versión actual: **1.8.0** (`package.json`). Subir la versión en cada entrega (no borra la caché del teléfono; eso lo controla `CACHE_VERSION`).
 
 ## Despliegue y entorno (no cambiar sin preguntar)
 
@@ -48,6 +48,7 @@ supabase/migrations/
   20261207000000_analisis.sql      daily_activity, stats_range, weekly_summary, índice de historial
   20261208000000_protecciones.sql  no borrar último admin ni PIN en uso (también desde Table Editor)
   20261209000000_perfil_admin.sql  create_profile, save_task, set_sort_order, my_badges, guarda de INSERT en profiles, rewards en home_snapshot
+  20261213000000_admin_escritorio.sql  v1.8: admin_overview() (usos de tareas 30 días, registros por zona, teléfonos sin PIN por perfil)
   20261212000000_perfil_confiable.sql  v1.7: device_trust (PIN una vez por teléfono), enter_profile devuelve 'need_pin', forget_profile_here, trigger que revoca al cambiar PIN
   20261211000000_aprobacion.sql    v1.6: approval_required, logs.approved_by, register_approved (PIN ajeno, 5 fallos = 60 s por teléfono), insert_log_core privado
   20261210000000_perfiles_factores.sql  v1.5: cualquier teléfono crea miembros (x1); preguntas 'choice' con puntos y yes_points; register_log suma esos extras
@@ -120,6 +121,11 @@ Lienzo de diseño con todas las pantallas (incluidas las de fases 3 y 4): https:
 | 2 | Mapa de calor, estadísticas persona/tarea/zona, historial, CSV, resumen semanal | Hecha (v1.3) |
 | 3 | Mi perfil, premios y canje, insignias | Hecha (v1.4) |
 | 4 | Panel de administración | Hecha (v1.4) |
+
+**Decisiones v1.8 (administración en escritorio)**
+- Diseño en el lienzo https://claude.ai/artifact/A2uCMCKGAKzqWznXobEvGW. `useWide()` (≥1024 px) en `admin/common.tsx`: `AdminScreen` dibuja barra lateral + contenido ancho; en el teléfono todo sigue igual.
+- Tareas: tabla con búsqueda, filtro activas/archivadas, puntos editables en la fila (se guardan al salir del campo) y el editor (`TaskForm embedded`) al costado, con rango de puntos posible. Perfiles: rol y multiplicador en la fila. Registros: selección múltiple (eliminar o cambiar zona), columna "Aprobó", exportar CSV. Premios: quién puede canjear hoy. Zonas: registros por zona. Nueva pantalla `/admin/casa` (nombre, zona horaria, aprobación).
+- Atajos solo en escritorio (`useShortcut`): N nueva, / buscar, Ctrl+S guardar.
 
 **Decisiones v1.7**
 - "Tu perfil" = perfil ya desbloqueado con PIN en este teléfono (el servidor no sabe quién sostiene el teléfono). Pista local `pk.trusted` (session.tsx) para no mostrar el teclado; decide el servidor. Ajustes: "Pedir mi PIN en este teléfono". Administración y aprobación siguen pidiendo PIN.

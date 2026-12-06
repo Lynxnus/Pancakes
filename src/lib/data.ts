@@ -526,12 +526,12 @@ function historyQuery(f: HistoryFilters, cols: string) {
 }
 
 /** Historial paginado por cursor: nunca baja todo de una vez. */
-export function useHistory(f: HistoryFilters) {
+export function useHistory(f: HistoryFilters, detailed = false) {
   return useInfiniteQuery({
-    queryKey: ['history', f], enabled: useJoined(), refetchOnMount: true, staleTime: 60_000,
+    queryKey: ['history', f, detailed], enabled: useJoined(), refetchOnMount: true, staleTime: 60_000,
     initialPageParam: null as { created_at: string; id: string } | null,
     queryFn: async ({ pageParam }) => {
-      let qb = historyQuery(f, FEED_COLS)
+      let qb = historyQuery(f, detailed ? FEED_COLS + ', answers, approved_by' : FEED_COLS)
       if (pageParam) qb = qb.or(`created_at.lt.${pageParam.created_at},and(created_at.eq.${pageParam.created_at},id.lt.${pageParam.id})`)
       return q<FeedLog[]>(qb.limit(PAGE))
     },
@@ -649,6 +649,15 @@ export function useAdmin() {
   })
 }
 
+export interface AdminOverview { task_uses: Record<string, number>; zone_uses: Record<string, number>; trusted_devices: Record<string, number> }
+/** Conteos del panel de escritorio (v1.8): usos de tareas (30 días), registros por zona, teléfonos sin PIN. */
+export function useAdminOverview() {
+  return useQuery({
+    queryKey: ['admin', 'overview'], enabled: useJoined(), staleTime: 60_000, refetchOnMount: 'always',
+    queryFn: async () => q<AdminOverview>(supabase.rpc('admin_overview')),
+  })
+}
+
 /** Editar o borrar cualquier registro (solo admin). Los totales los ajustan los triggers. */
 export function useAdminLog() {
   const qc = useQueryClient()
@@ -675,5 +684,24 @@ export function useAdminLog() {
     },
     onSuccess: after,
   })
-  return { save, remove }
+  // Acciones sobre varios registros a la vez (escritorio, v1.8)
+  const removeMany = useMutation({
+    mutationFn: async (ids: string[]) => {
+      await ready()
+      ids.forEach((id) => ownIds.add(id))
+      const rows = await q<Log[]>(supabase.from('logs').delete().in('id', ids).select('id'))
+      const gone = new Set(rows.map((r) => r.id))
+      ids.forEach((id) => { if (!gone.has(id)) ownIds.delete(id) })
+      if (rows.length < ids.length) throw new Error(`Se eliminaron ${rows.length} de ${ids.length}.`)
+    },
+    onSettled: after,
+  })
+  const zoneMany = useMutation({
+    mutationFn: async (v: { ids: string[]; zone_id: string | null }) => {
+      await ready()
+      await q<Log[]>(supabase.from('logs').update({ zone_id: v.zone_id }).in('id', v.ids).select('id'))
+    },
+    onSettled: after,
+  })
+  return { save, remove, removeMany, zoneMany }
 }
