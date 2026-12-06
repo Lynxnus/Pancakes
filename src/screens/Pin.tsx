@@ -20,7 +20,7 @@ export function Pin() {
       throw e
     }
   }, [enterProfile, id, refetch, go])
-  const onOk = useCallback(() => go('/app', { replace: true, kind: 'fade' }), [go])
+  const onOk = useCallback(() => go('/app', { replace: true, kind: 'profile' }), [go])
 
   if (profiles && !profile) return <Navigate to="/" replace />
   if (!profile) return null

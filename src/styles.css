@@ -295,6 +295,11 @@ html[data-nav="pop"]::view-transition-old(root)  { animation-name: vt-out-right;
 html[data-nav="pop"]::view-transition-new(root)  { animation-name: vt-in-left; }
 html[data-nav="fade"]::view-transition-old(root) { animation: 160ms ease-out both fade-out; }
 html[data-nav="fade"]::view-transition-new(root) { animation: 200ms ease-out both fade-in; }
+/* Cambio de perfil: la pantalla anterior se aleja y la nueva llega desde un poco más cerca */
+html[data-nav="profile"]::view-transition-old(root) { animation: 220ms var(--ease-out) both vt-prof-out; }
+html[data-nav="profile"]::view-transition-new(root) { animation: 380ms var(--ease-ios) 60ms both vt-prof-in; }
+@keyframes vt-prof-out { to { opacity: 0; transform: scale(.94); } }
+@keyframes vt-prof-in  { from { opacity: 0; transform: scale(1.05); } }
 @keyframes vt-in-right  { from { transform: translateX(100%) } }
 @keyframes vt-out-left  { to   { transform: translateX(-28%); opacity: .6 } }
 @keyframes vt-in-left   { from { transform: translateX(-28%); opacity: .6 } }

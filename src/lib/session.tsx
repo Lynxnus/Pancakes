@@ -3,6 +3,20 @@ import { useQueryClient } from '@tanstack/react-query'
 import { configured, errMsg, supabase } from './supabase'
 import { store } from './native'
 
+// Perfiles ya desbloqueados con PIN en este teléfono (v1.7). Es solo una pista para no
+// mostrar el teclado; quien decide es el servidor (device_trust).
+const trusted = () => new Set(store.get<string[]>('trusted', []))
+export const isTrustedHere = (id: string) => trusted().has(id)
+function setTrusted(id: string, on: boolean) {
+  const s = trusted(); if (on) s.add(id); else s.delete(id)
+  store.set('trusted', [...s])
+}
+/** Volver a pedir el PIN de este perfil en este teléfono. */
+export async function forgetProfileHere(id: string) {
+  setTrusted(id, false)
+  await supabase.rpc('forget_profile_here', { p_profile: id })
+}
+
 /**
  * Estado del dispositivo:
  *  loading     arrancando
@@ -25,9 +39,9 @@ interface SessionCtx {
   remember: boolean
   setRemember: (v: boolean) => void
   refresh: () => Promise<void>
-  enterProfile: (id: string, pin?: string) => Promise<'ok' | 'wrong_pin' | 'locked'>
+  enterProfile: (id: string, pin?: string, apply?: boolean) => Promise<'ok' | 'wrong_pin' | 'locked' | 'need_pin'>
   /** Cambio instantáneo a un perfil sin PIN: la UI cambia ya y el servidor se confirma detrás. */
-  switchProfile: (id: string) => void
+  switchProfile: (id: string) => Promise<void>
   /** Espera a que el servidor tenga el perfil activo correcto (antes de escribir). */
   ready: () => Promise<void>
   leaveProfile: () => Promise<void>
@@ -102,16 +116,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => { void refresh() }, [refresh])
 
-  const enterProfile = useCallback(async (id: string, pin?: string) => {
+  const enterProfile = useCallback(async (id: string, pin?: string, apply = true) => {
     const { data, error } = await supabase.rpc('enter_profile', { p_profile: id, p_pin: pin ?? null })
     if (error) throw error
-    if (data === 'ok') {
+    if (data === 'need_pin') setTrusted(id, false)
+    if (data === 'ok' && pin) setTrusted(id, true)
+    if (data === 'ok' && apply) {
       setUndo(null)
       setProfileId(id)
       store.set('profile', id)
       qc.invalidateQueries()
     }
-    return data as 'ok' | 'wrong_pin' | 'locked'
+    return data as 'ok' | 'wrong_pin' | 'locked' | 'need_pin'
   }, [qc, setUndo])
 
   const switching = useRef(0)
@@ -121,6 +137,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     switching.current++
     pendingSwitch.current = (async () => {
       const { data, error } = await supabase.rpc('enter_profile', { p_profile: id, p_pin: null })
+      if (data === 'need_pin') setTrusted(id, false)
       if (error || data !== 'ok') {
         setProfileId(prev); store.set('profile', prev)
         throw error ?? new Error('No se pudo cambiar de perfil')
@@ -128,6 +145,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       qc.invalidateQueries({ queryKey: ['myStats', id] })
     })().finally(() => { switching.current-- })
     pendingSwitch.current.catch(() => {})
+    return pendingSwitch.current
   }, [profileId, qc, setUndo])
 
   const ready = useCallback(() => pendingSwitch.current, [])

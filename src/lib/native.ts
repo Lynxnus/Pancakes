@@ -21,9 +21,9 @@ export const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: r
 // Navegación con transiciones nativas (empujar / volver)
 // ---------------------------------------------------------------------
 
-type NavKind = 'push' | 'pop' | 'fade' | 'none'
+export type NavKind = 'push' | 'pop' | 'fade' | 'profile' | 'none'
 
-function withTransition(kind: NavKind, update: () => void | Promise<void>) {
+export function withTransition(kind: NavKind, update: () => void | Promise<void>) {
   const doc = document as Document & { startViewTransition?: (cb: () => void | Promise<void>) => { finished: Promise<void> } }
   if (kind === 'none' || !doc.startViewTransition || reducedMotion()) {
     void update()
