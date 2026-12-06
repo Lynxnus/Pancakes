@@ -27,6 +27,7 @@ const personas = () => import('./screens/admin/Personas')
 const RequireAdmin = adm(() => import('./screens/admin/common'), 'RequireAdmin')
 const AdminHome = adm(tareas, 'AdminHome')
 const AdminTasks = adm(tareas, 'AdminTasks')
+const AdminCasa = adm(tareas, 'AdminCasa')
 const AdminTaskEditor = adm(tareas, 'AdminTaskEditor')
 const AdminZones = adm(catalogos, 'AdminZones')
 const AdminRewards = adm(catalogos, 'AdminRewards')
@@ -97,6 +98,7 @@ export const router = createBrowserRouter([
               { path: 'perfiles/:id', element: <AdminProfileEditor /> },
               { path: 'registros', element: <AdminLogs /> },
               { path: 'telefonos', element: <AdminDevices /> },
+              { path: 'casa', element: <AdminCasa /> },
             ],
           },
         ],

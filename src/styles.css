@@ -340,3 +340,34 @@ html[data-nav="profile"]::view-transition-new(root) { animation: 380ms var(--eas
   .screen.wide .cta-dock > * { max-width: 940px; }
   .badge-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+/* ---------- administración en escritorio (v1.8) ---------- */
+.admin-desk { display: flex; min-height: 100dvh; background: var(--bg-2, #F7F7F7); }
+.admin-nav { position: sticky; top: 0; align-self: flex-start; height: 100dvh; box-sizing: border-box; width: 240px; flex-shrink: 0;
+  background: #fff; border-right: 2px solid var(--line); padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+.admin-nav-head { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; text-align: left; }
+.admin-logo { width: 36px; height: 36px; border-radius: 12px; background: var(--gold, #FFC800); display: flex; align-items: center; justify-content: center; font-weight: 900; }
+.admin-nav-item { display: flex; justify-content: space-between; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 12px; font-weight: 700; text-align: left; }
+.admin-nav-item .num { color: var(--mute); }
+.admin-nav-item[aria-current="page"] { background: #DDF4FF; color: #0F6E9C; font-weight: 800; }
+.admin-nav-item[aria-current="page"] .num { color: inherit; }
+.admin-desk-main { flex: 1; min-width: 0; padding: 24px 28px 48px; box-sizing: border-box; max-width: 1400px; }
+.desk-split { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.desk-split > .desk-list { flex: 3 1 520px; min-width: 0; }
+.desk-split > .desk-panel { flex: 2 1 380px; min-width: 0; position: sticky; top: 16px; max-height: calc(100dvh - 32px); overflow-y: auto; }
+.dtable-wrap { background: #fff; border: 2px solid var(--line); border-radius: 18px; overflow-x: auto; }
+.dtable { width: 100%; border-collapse: collapse; font-size: 15px; }
+.dtable th { text-align: left; color: var(--mute); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding: 12px 8px; font-weight: 800; }
+.dtable td { padding: 8px; border-top: 2px solid #F0F0F0; vertical-align: middle; }
+.dtable th:first-child, .dtable td:first-child { padding-left: 16px; }
+.dtable th:last-child, .dtable td:last-child { padding-right: 16px; }
+.dtable tr.sel td { background: #DDF4FF; }
+.dtable tr.picked td { background: #FFFBEB; }
+@media (hover: hover) { .dtable tbody tr:hover td { background: #F2FBFF; } }
+.dtable .cell-input { height: 36px; border: 2px solid var(--line); border-radius: 10px; padding: 0 8px; font: inherit; font-size: 16px; font-weight: 800; background: #fff; color: var(--ink); }
+.dtable .cell-input.num { width: 72px; text-align: center; font-weight: 900; }
+.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 10px; padding: 10px 14px; border-radius: 12px; background: #FFF4CC; }
+.admin-desk input[type="checkbox"] { appearance: auto; -webkit-appearance: checkbox; width: 20px; height: 20px; accent-color: var(--sec); }
+.admin-desk select.input, .admin-desk .bulk-bar select { height: 44px; padding: 0 34px 0 12px; font-size: 15px; line-height: 1.2; }
+.admin-desk header .seg { width: auto; }
+.admin-desk header .seg > button { padding: 0 14px; white-space: nowrap; }

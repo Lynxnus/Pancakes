@@ -1,19 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
-import { useAdmin, useAdminList, useAdminLog, useDevices, useHistory, useProfiles, useToday, useZones, type HistoryFilters } from '../../lib/data'
+import { useAdmin, useAdminList, useAdminLog, useAdminOverview, useDevices, useHistory, useHousehold, usePoints, fetchAllForExport, useProfiles, useToday, useZones, type HistoryFilters } from '../../lib/data'
 import { useSession } from '../../lib/session'
 import { PALETTE } from '../../lib/colors'
 import { addDays, ago, dayLabel, shortDate } from '../../lib/dates'
 import { haptic, useBack, useGo, useKeyboardInset } from '../../lib/native'
 import { errMsg, supabase } from '../../lib/supabase'
-import type { FeedLog, Profile, Role } from '../../lib/types'
+import type { FeedLog, Profile, Role, Task } from '../../lib/types'
+import { buildCsv, shareCsv } from '../../lib/csv'
 import { Avatar } from '../../components/Avatar'
 import { Icon } from '../../components/Icon'
 import { LogRow } from '../../components/LogRow'
 import { Archived, ConfirmSheet, ErrorText, MoveButtons, Stepper } from '../../components/Kit'
 import { PinFlow } from '../../components/PinFlow'
 import { Sheet, useSheet } from '../../components/Sheet'
-import { AdminScreen, useSortable } from './common'
+import { AdminScreen, useShortcut, useSortable, useWide } from './common'
 import { Splash } from '../Start'
 
 // ---------------------------------------------------------------------
@@ -23,6 +24,81 @@ import { Splash } from '../Start'
 const mult = (n: number) => 'x' + String(Number(n)).replace('.', ',')
 
 export function AdminProfiles() {
+  return useWide() ? <AdminProfilesDesk /> : <AdminProfilesPhone />
+}
+
+function AdminProfilesDesk() {
+  const { data } = useAdminList<Profile>('profiles')
+  const { data: pts } = usePoints()
+  const { data: ov } = useAdminOverview()
+  const { profileId } = useSession()
+  const admin = useAdmin()
+  const go = useGo()
+  const active = data?.filter((p) => !p.archived) ?? []
+  const archived = data?.filter((p) => p.archived) ?? []
+  const s = useSortable('profiles', active)
+  useShortcut('n', useCallback(() => go('/admin/perfiles/nuevo'), [go]))
+  const update = (id: string, ch: Partial<Profile>) => admin.mutate(() => supabase.from('profiles').update(ch).eq('id', id))
+
+  return (
+    <AdminScreen title="Perfiles" right={<>
+      {active.length > 1 && s.toggle}
+      <button type="button" className="btn" onClick={() => go('/admin/perfiles/nuevo')}><Icon name="plus" size={20} stroke={3} /> Nuevo perfil</button>
+    </>}>
+      <div className="dtable-wrap">
+        <table className="dtable">
+          <thead><tr><th>Persona</th><th>Rol</th><th>Multiplicador</th><th>PIN</th><th style={{ textAlign: 'right' }}>Totales</th><th style={{ textAlign: 'right' }}>Disponibles</th><th>Entra sin PIN en</th><th /></tr></thead>
+          <tbody>
+            {s.list.map((p, i) => {
+              const pt = pts?.find((x) => x.profile_id === p.id)
+              const n = ov?.trusted_devices[p.id] ?? 0
+              return (
+                <tr key={p.id}>
+                  <td><div className="row gap-10"><Avatar name={p.name} color={p.color} size={34} /><span className="t-sm">{p.name}</span></div></td>
+                  <td>
+                    <select className="cell-input" aria-label={`Rol de ${p.name}`} value={p.role} disabled={p.id === profileId || admin.isPending}
+                      onChange={(e) => update(p.id, { role: e.target.value as Role })}>
+                      <option value="member">Miembro</option>
+                      <option value="admin" disabled={!p.has_pin}>Administración{p.has_pin ? '' : ' (requiere PIN)'}</option>
+                    </select>
+                  </td>
+                  <td>
+                    <select className="cell-input" aria-label={`Multiplicador de ${p.name}`} value={String(Number(p.points_multiplier))} disabled={admin.isPending}
+                      onChange={(e) => update(p.id, { points_multiplier: Number(e.target.value) })}>
+                      {MULTS.map((x) => <option key={x} value={String(x)}>{mult(x)}</option>)}
+                    </select>
+                  </td>
+                  <td className="t-cap" style={{ fontSize: 14 }}>{p.has_pin ? 'Con PIN' : 'Sin PIN'}</td>
+                  <td className="num" style={{ textAlign: 'right', fontWeight: 900 }}>{pt?.total ?? '–'}</td>
+                  <td className="num" style={{ textAlign: 'right', fontWeight: 800 }}>{pt?.available ?? '–'}</td>
+                  <td className="t-cap" style={{ fontSize: 14 }}>{!p.has_pin ? '—' : !ov ? '–' : n === 0 ? 'ningún teléfono' : n === 1 ? '1 teléfono' : `${n} teléfonos`}</td>
+                  <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                    {s.sorting
+                      ? <MoveButtons index={i} count={s.list.length} name={p.name} onMove={(to) => s.moveTo(i, to)} />
+                      : <button type="button" className="btn ghost sm plain" onClick={() => go(`/admin/perfiles/${p.id}`)}>Editar, PIN y color</button>}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <ErrorText>{s.error ? errMsg(s.error) : admin.error ? errMsg(admin.error) : null}</ErrorText>
+      <p className="t-cap" style={{ paddingTop: 12 }}>Rol y multiplicador se guardan al elegir. El multiplicador solo afecta a los registros nuevos. Para administrar, el perfil necesita PIN.</p>
+      <Archived count={archived.length}>
+        {archived.map((p) => (
+          <div key={p.id} className="card list-row" style={{ opacity: .85 }}>
+            <Avatar name={p.name} color={p.color} size={36} />
+            <span className="t-sm grow">{p.name}</span>
+            <button type="button" className="btn ghost sm plain" onClick={() => admin.mutate(() => supabase.from('profiles').update({ archived: false }).eq('id', p.id))}>Restaurar</button>
+          </div>
+        ))}
+      </Archived>
+    </AdminScreen>
+  )
+}
+
+function AdminProfilesPhone() {
   const { data } = useAdminList<Profile>('profiles')
   const admin = useAdmin()
   const go = useGo()
@@ -189,6 +265,143 @@ function ProfileForm({ profile }: { profile?: Profile }) {
 type Range = '7' | '30' | 'todo'
 
 export function AdminLogs() {
+  return useWide() ? <AdminLogsDesk /> : <AdminLogsPhone />
+}
+
+/** Texto de las respuestas de un registro, con los nombres actuales de zonas y opciones. */
+function answersText(l: FeedLog, task: Task | undefined, zoneName: (id: string | null) => string | undefined) {
+  const parts: string[] = []
+  if (l.zone_id) parts.push(zoneName(l.zone_id) ?? 'Zona archivada')
+  for (const f of task?.task_fields ?? []) {
+    const a = l.answers?.[f.id]
+    if (a === undefined || f.kind === 'zone' || f.kind === 'note') continue
+    if (f.kind === 'yesno') parts.push(`${f.label} ${a ? 'Sí' : 'No'}`)
+    else parts.push(f.options?.find((o) => o.id === a)?.label ?? '?')
+  }
+  if (l.note) parts.push(`«${l.note}»`)
+  return parts.join(' · ') || '—'
+}
+
+function LogPointsCell({ log }: { log: FeedLog }) {
+  const { save } = useAdminLog()
+  const [v, setV] = useState(String(log.points))
+  useEffect(() => { setV(String(log.points)) }, [log.points])
+  const commit = () => {
+    const n = Math.min(10000, Math.max(0, parseInt(v, 10) || 0))
+    setV(String(n))
+    if (n !== log.points) save.mutate({ id: log.id, points: n, zone_id: log.zone_id })
+  }
+  return <input className="cell-input num" inputMode="numeric" aria-label={`Puntos de ${log.task_name}`} value={v}
+    onChange={(e) => setV(e.target.value.replace(/\D/g, ''))} onBlur={commit}
+    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+}
+
+function AdminLogsDesk() {
+  const { data: profiles } = useProfiles()
+  const { data: tasks } = useAdminList<Task>('tasks')
+  const { data: zones } = useZones()
+  const { data: house } = useHousehold()
+  const { today } = useToday()
+  const { removeMany, zoneMany } = useAdminLog()
+  const [person, setPerson] = useState('')
+  const [task, setTask] = useState('')
+  const [range, setRange] = useState<Range>('7')
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [confirm, setConfirm] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const f: HistoryFilters = { profile: person || undefined, task: task || undefined, from: range === 'todo' ? undefined : addDays(today, range === '7' ? -6 : -29) }
+  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useHistory(f, true)
+  const logs = data?.pages.flat() ?? []
+  const name = (id: string | null | undefined) => profiles?.find((p) => p.id === id)?.name
+  const zoneName = (id: string | null) => zones?.find((z) => z.id === id)?.name
+  const sel = logs.filter((l) => picked.has(l.id))
+  const toggle = (id: string) => { const n = new Set(picked); if (n.has(id)) n.delete(id); else n.add(id); setPicked(n); setConfirm(false) }
+  const allOn = logs.length > 0 && sel.length === logs.length
+  const busy = removeMany.isPending || zoneMany.isPending
+
+  const run = async (fn: () => Promise<unknown>, ok: string) => {
+    setMsg(null)
+    try { await fn(); setMsg(ok); setPicked(new Set()); setConfirm(false) } catch (e) { setMsg(errMsg(e)) }
+  }
+  const exportCsv = async () => {
+    if (!profiles || !tasks || !zones) return
+    setMsg(null)
+    try {
+      const all = await fetchAllForExport(f)
+      if (!all.length) { setMsg('No hay registros con estos filtros.'); return }
+      await shareCsv(buildCsv(all, { profiles, tasks, zones, tz: house?.timezone ?? 'America/Santiago' }), `pancakes-registros-${today}.csv`)
+      setMsg(`${all.length} registros exportados.`)
+    } catch (e) { setMsg(errMsg(e)) }
+  }
+
+  return (
+    <AdminScreen title="Registros" right={<>
+      <select className="input" style={{ width: 'auto', height: 44 }} aria-label="Persona" value={person} onChange={(e) => { setPerson(e.target.value); setPicked(new Set()) }}>
+        <option value="">Todas las personas</option>
+        {profiles?.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+      <select className="input" style={{ width: 'auto', height: 44 }} aria-label="Tarea" value={task} onChange={(e) => { setTask(e.target.value); setPicked(new Set()) }}>
+        <option value="">Todas las tareas</option>
+        {tasks?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+      </select>
+      <div className="seg" role="group" aria-label="Periodo" style={{ width: 'auto' }}>
+        {([['7', '7 días'], ['30', '30 días'], ['todo', 'Todo']] as [Range, string][]).map(([k, l]) => (
+          <button key={k} type="button" aria-pressed={range === k} onClick={() => { setRange(k); setPicked(new Set()) }}>{l}</button>
+        ))}
+      </div>
+      <button type="button" className="btn ghost plain" onClick={() => void exportCsv()}>Exportar CSV</button>
+    </>}>
+      {sel.length > 0 && (
+        <div className="bulk-bar" role="region" aria-label="Acciones sobre la selección">
+          <b>{sel.length} seleccionados</b>
+          <span className="grow">Total <b className="num">{sel.reduce((a, l) => a + l.points, 0)}</b> puntos</span>
+          <select className="input" style={{ width: 'auto', height: 40 }} aria-label="Cambiar zona" value="" disabled={busy}
+            onChange={(e) => { const z = e.target.value; if (!z) return; void run(() => zoneMany.mutateAsync({ ids: sel.map((l) => l.id), zone_id: z === 'none' ? null : z }), 'Zona actualizada.') }}>
+            <option value="">Cambiar zona…</option>
+            <option value="none">Sin zona</option>
+            {zones?.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+          </select>
+          {confirm
+            ? <button type="button" className="btn danger sm" disabled={busy} onClick={() => void run(() => removeMany.mutateAsync(sel.map((l) => l.id)), 'Registros eliminados.')}>
+                {removeMany.isPending ? 'Eliminando…' : `Sí, eliminar ${sel.length}`}</button>
+            : <button type="button" className="btn danger sm plain" onClick={() => setConfirm(true)}>Eliminar</button>}
+          <button type="button" className="btn ghost sm plain" onClick={() => { setPicked(new Set()); setConfirm(false) }}>Quitar selección</button>
+        </div>
+      )}
+      {msg && <p className="t-cap" role="status" style={{ paddingBottom: 8 }}>{msg}</p>}
+      <div className="dtable-wrap">
+        <table className="dtable">
+          <thead><tr>
+            <th style={{ width: 36 }}><input type="checkbox" aria-label="Seleccionar todos" checked={allOn} onChange={() => setPicked(allOn ? new Set() : new Set(logs.map((l) => l.id)))} style={{ width: 20, height: 20 }} /></th>
+            <th>Cuándo</th><th>Persona</th><th>Tarea</th><th>Respuestas</th><th>Aprobó</th><th style={{ width: 90 }}>Puntos</th>
+          </tr></thead>
+          <tbody>
+            {logs.map((l) => (
+              <tr key={l.id} className={picked.has(l.id) ? 'picked' : ''}>
+                <td><input type="checkbox" aria-label={`Seleccionar ${l.task_name}`} checked={picked.has(l.id)} onChange={() => toggle(l.id)} style={{ width: 20, height: 20 }} /></td>
+                <td className="t-cap" style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{dayLabel(l.logged_on)} · {new Date(l.created_at).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit', timeZone: house?.timezone })}</td>
+                <td className="t-sm">{name(l.profile_id) ?? 'Perfil archivado'}</td>
+                <td style={{ fontWeight: 700 }}>{l.task_name}{l.featured && <span className="pill gold" style={{ fontSize: 11, marginLeft: 6 }}>destacada</span>}</td>
+                <td className="t-cap" style={{ fontSize: 14 }}>{answersText(l, tasks?.find((t) => t.id === l.task_id), zoneName)}</td>
+                <td className="t-cap" style={{ fontSize: 14 }}>{l.approved_by ? name(l.approved_by) ?? '—' : '—'}</td>
+                <td><LogPointsCell log={l} /></td>
+              </tr>
+            ))}
+            {isLoading && <tr><td colSpan={7}><div className="skeleton" style={{ height: 120 }} /></td></tr>}
+            {!isLoading && logs.length === 0 && <tr><td colSpan={7} className="t-cap">No hay registros con estos filtros.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {hasNextPage && (
+        <button type="button" className="btn ghost plain" style={{ marginTop: 14 }} disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
+          {isFetchingNextPage ? 'Cargando…' : `Cargar más (mostrando ${logs.length})`}
+        </button>
+      )}
+    </AdminScreen>
+  )
+}
+
+function AdminLogsPhone() {
   const { data: profiles } = useProfiles()
   const { today } = useToday()
   const [person, setPerson] = useState('')

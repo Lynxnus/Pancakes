@@ -62,6 +62,8 @@ export interface Log {
   note: string | null
   logged_on: string
   created_at: string
+  /** v1.6: quién aprobó (solo en consultas de administración). */
+  approved_by?: string | null
 }
 
 export interface FeedLog extends Log { reactions: Reaction[] }
