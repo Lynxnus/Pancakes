@@ -1,6 +1,6 @@
 # CLD Pancakes v1.0
 
-Plataforma familiar para registrar las tareas del hogar con puntos. React + TypeScript + Vite, Supabase (Postgres + tiempo real), pensada para sentirse nativa en Safari de iPhone.
+Plataforma familiar para registrar las tareas del hogar con puntos. React + TypeScript + Vite, Supabase (Postgres + tiempo real), pensada para sentirse nativa en Safari de iPhone,
 
 ## Estado: Fase 1 de 4 (v1.2)
 
