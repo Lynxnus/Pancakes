@@ -5,7 +5,7 @@ import { errMsg } from '../lib/supabase'
 
 /** Teclado de PIN propio (el del sistema nunca aparece). Llama a `check` al completar 4 dígitos. */
 export function PinPad({ check, onOk, compact = false, wrongText = 'PIN incorrecto' }: {
-  check: (pin: string) => Promise<'ok' | 'wrong_pin' | 'locked'>
+  check: (pin: string) => Promise<string>
   onOk: () => void
   compact?: boolean
   wrongText?: string

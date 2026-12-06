@@ -1,11 +1,12 @@
 import { useCallback, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Icon } from './Icon'
 import { Avatar } from './Avatar'
 import { PinPad } from './PinPad'
 import { Sheet, useSheet } from './Sheet'
 import { useMe, useProfiles } from '../lib/data'
-import { useSession } from '../lib/session'
-import { haptic, useGo } from '../lib/native'
+import { forgetProfileHere, isTrustedHere, useSession } from '../lib/session'
+import { haptic, useGo, withTransition } from '../lib/native'
 import { errMsg, supabase } from '../lib/supabase'
 import type { Profile } from '../lib/types'
 
@@ -23,7 +24,20 @@ export function ProfileSwitcher() {
   const openPage = (to: string) => { setAsking(null); go(to, { replace: true }) }
 
   const close = useCallback(() => { setAsking(null); sheet.hide() }, [sheet])
-  const check = useCallback((pin: string) => enterProfile(asking!.id, pin), [enterProfile, asking])
+  // Cierra la hoja y, cuando terminó de bajar, cambia de perfil con animación.
+  const switchTo = useCallback((p: Profile) => {
+    close()
+    setTimeout(() => {
+      withTransition('profile', () => {
+        flushSync(() => {
+          // Si el servidor ya no confía en este teléfono para ese perfil, pedir el PIN
+          switchProfile(p.id).catch(() => { if (p.has_pin) { sheet.show(); setAsking(p) } })
+        })
+      })
+    }, 280)
+  }, [close, switchProfile, sheet])
+  const check = useCallback((pin: string) => enterProfile(asking!.id, pin, false), [enterProfile, asking])
+  const onPinOk = useCallback(() => { if (asking) switchTo(asking) }, [asking, switchTo])
 
   return (
     <Sheet open={sheet.open} onClose={close} label="Cambiar de perfil">
@@ -33,26 +47,26 @@ export function ProfileSwitcher() {
               <button type="button" className="iconbtn" aria-label="Volver a perfiles" onClick={() => setAsking(null)}><Icon name="back" size={22} /></button>
               <div className="t-lg grow">PIN de {asking.name}</div>
             </div>
-            <PinPad compact check={check} onOk={close} />
+            <PinPad compact check={check} onOk={onPinOk} />
           </div>
         : <div className="stack gap-16">
             <h2 className="t-lg">¿Quién está usando el teléfono?</h2>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
               {profiles?.map((p) => {
                 const current = p.id === profileId
+                const locked = p.has_pin && !isTrustedHere(p.id)
                 return (
                   <button key={p.id} type="button" className="card tap stack center gap-8" aria-pressed={current}
                     style={{ padding: '14px 6px 10px', borderColor: current ? 'var(--sec)' : undefined, boxShadow: current ? '0 3px 0 var(--sec)' : undefined }}
                     onClick={() => {
                       haptic()
                       if (current) { openPage('/perfil'); return }
-                      if (p.has_pin) { setAsking(p); return }
-                      switchProfile(p.id)
-                      close()
+                      if (p.has_pin && !isTrustedHere(p.id)) { setAsking(p); return }
+                      switchTo(p)
                     }}>
                     <div style={{ position: 'relative' }}>
                       <Avatar name={p.name} color={p.color} size={64} />
-                      {(current || p.has_pin) && (
+                      {(current || locked) && (
                         <span style={{ position: 'absolute', right: -4, bottom: -4, width: 26, height: 26, borderRadius: '50%',
                           background: current ? 'var(--sec)' : '#fff', border: `2px solid ${current ? 'var(--sec-d)' : 'var(--line)'}`,
                           display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -100,6 +114,7 @@ export function SettingsSheet() {
   const sheet = useSheet('ajustes')
   const me = useMe()
   const { remember, setRemember, leaveProfile } = useSession()
+  const [forgot, setForgot] = useState(false)
   const go = useGo()
   const [code, setCode] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -145,6 +160,14 @@ export function SettingsSheet() {
             <Icon name="settings" size={20} /> Administración
           </button>
         )}
+        {me?.has_pin && isTrustedHere(me.id) && !forgot && (
+          <button type="button" className="btn ghost block plain" onClick={async () => {
+            haptic(); await forgetProfileHere(me.id); setForgot(true)
+          }}>
+            <Icon name="lock" size={20} /> Pedir mi PIN en este teléfono
+          </button>
+        )}
+        {forgot && <p className="t-cap" role="status" style={{ textAlign: 'center' }}>Listo: la próxima vez que entres a {me?.name} desde este teléfono se pedirá el PIN.</p>}
         <button type="button" className="btn ghost block plain" onClick={() => location.reload()}>
           <Icon name="refresh" size={20} /> Recargar la app
         </button>

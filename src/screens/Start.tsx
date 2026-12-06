@@ -1,5 +1,5 @@
 import { Navigate } from 'react-router-dom'
-import { useSession } from '../lib/session'
+import { isTrustedHere, useSession } from '../lib/session'
 import { useProfiles } from '../lib/data'
 import { haptic, useGo } from '../lib/native'
 import { errMsg } from '../lib/supabase'
@@ -64,11 +64,12 @@ function ProfilePicker() {
             disabled={!!busy}
             onClick={async () => {
               haptic()
-              if (p.has_pin) { go(`/pin/${p.id}`); return }
+              if (p.has_pin && !isTrustedHere(p.id)) { go(`/pin/${p.id}`); return }
               setBusy(p.id); setErr(null)
               try {
                 const r = await enterProfile(p.id)
-                if (r === 'ok') go('/app', { replace: true, kind: 'fade' })
+                if (r === 'ok') go('/app', { replace: true, kind: 'profile' })
+                else if (r === 'need_pin') go(`/pin/${p.id}`)
               } catch (e) { setErr(errMsg(e)); void refetch() } finally { setBusy(null) }
             }}>
             <Avatar name={p.name} color={p.color} size={96} />
