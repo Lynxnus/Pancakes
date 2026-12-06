@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { useHousehold, useMe, useMyStats, useRegister, useStreaks, useTasks, useToday, useZones } from '../lib/data'
-import { predictPoints } from '../lib/points'
+import { predictPoints, signed } from '../lib/points'
 import { haptic, useEnterClass, useGo, useKeyboardInset } from '../lib/native'
 import type { Log, Task } from '../lib/types'
 import { TopBar } from '../components/TopBar'
@@ -103,7 +103,11 @@ export function TaskDetail() {
     const d: Record<string, string | boolean> = {}
     if (!task || !stats) return d
     for (const f of task.task_fields) {
-      if (f.kind !== 'note' && f.id in stats.last_answers) d[f.id] = stats.last_answers[f.id]
+      if (f.kind === 'note' || !(f.id in stats.last_answers)) continue
+      const v = stats.last_answers[f.id]
+      // Una opción que ya no existe no sirve como respuesta por defecto
+      if (f.kind === 'choice' && !f.options?.some((o) => o.id === v)) continue
+      d[f.id] = v
     }
     return d
   }, [task, stats])
@@ -117,7 +121,7 @@ export function TaskDetail() {
 
   const fields = task.task_fields
   const missing = fields.some((f) => f.kind !== 'note' && values[f.id] === undefined)
-  const p = predictPoints(task, me, house, today)
+  const p = predictPoints(task, me, house, today, values)
   const set = (fid: string, v: string | boolean) => { haptic(); setAnswers({ ...values, [fid]: v }) }
 
   const submit = () => {
@@ -173,11 +177,21 @@ export function TaskDetail() {
                         </button>
                       ))}
                     </div>
+                  : f.kind === 'choice'
+                  ? <div className="chips" role="group" aria-label={f.label}>
+                      {(f.options ?? []).map((o) => (
+                        <button key={o.id} type="button" className="chip" aria-pressed={values[f.id] === o.id} onClick={() => set(f.id, o.id)}>
+                          {values[f.id] === o.id && <Icon name="check" size={20} stroke={3.2} />}{o.label}
+                          {o.points !== 0 && <span className="num" style={{ opacity: .75, fontSize: 15 }}>{signed(o.points)}</span>}
+                        </button>
+                      ))}
+                    </div>
                   : <div className="grid2" role="group" aria-label={f.label}>
                       {[true, false].map((v) => (
                         <button key={String(v)} type="button" className="chip" aria-pressed={values[f.id] === v}
                           style={{ justifyContent: 'center', fontSize: 20 }} onClick={() => set(f.id, v)}>
                           {values[f.id] === v && <Icon name="check" size={20} stroke={3.2} />}{v ? 'Sí' : 'No'}
+                          {v && !!f.yes_points && <span className="num" style={{ opacity: .75, fontSize: 15 }}>{signed(f.yes_points)}</span>}
                         </button>
                       ))}
                     </div>}

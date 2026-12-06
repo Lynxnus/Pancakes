@@ -47,8 +47,9 @@ do $$ begin begin perform set_sort_order('logs', array[]::uuid[]); raise notice 
 select pg_temp.as_user('22222222-2222-2222-2222-222222222222');
 select join_household(:'code') as joined;
 select enter_profile((select id from profiles where name='Tomi')) as tomi;
-do $$ begin begin perform create_profile('Y', '#58CC02'); raise notice 'miembro crea perfil (bad)';
-  exception when others then raise notice 'miembro crea perfil bloqueado ok'; end; end $$;
+-- desde v1.5 un miembro puede crear miembros, pero no administradores
+do $$ begin begin perform create_profile('Y', '#58CC02', 'admin', 1, '1111'); raise notice 'miembro crea admin (bad)';
+  exception when others then raise notice 'miembro crea admin bloqueado ok'; end; end $$;
 do $$ begin begin perform save_task(null, 'Y', 'cart', 5); raise notice 'miembro crea tarea (bad)';
   exception when others then raise notice 'miembro crea tarea bloqueado ok'; end; end $$;
 do $$ begin begin perform set_sort_order('tasks', array[]::uuid[]); raise notice 'miembro ordena (bad)';

@@ -13,8 +13,15 @@ export interface Profile {
 
 export interface Zone { id: string; name: string; sort_order: number; archived: boolean }
 
-export type FieldKind = 'zone' | 'yesno' | 'note'
-export interface TaskField { id: string; task_id: string; kind: FieldKind; label: string; sort_order: number }
+export type FieldKind = 'zone' | 'yesno' | 'note' | 'choice'
+export interface ChoiceOption { id: string; label: string; points: number }
+export interface TaskField {
+  id: string; task_id: string; kind: FieldKind; label: string; sort_order: number
+  /** Solo 'choice'. Puede faltar en la caché de versiones anteriores. */
+  options?: ChoiceOption[]
+  /** Solo 'yesno': puntos que se suman si responde "Sí". */
+  yes_points?: number
+}
 
 export interface Task {
   id: string

@@ -6,6 +6,8 @@ Plataforma familiar para registrar las tareas del hogar con puntos. React + Type
 
 v1.4 (fases 3 y 4): Mi perfil (racha, puntos totales y disponibles, insignias, cambiar el PIN propio), premios con canje, 12 insignias calculadas en el servidor y panel de administración (tareas con sus detalles, zonas, premios y canjes, tarea destacada, perfiles con PIN y multiplicador, edición y borrado de registros, teléfonos vinculados y código). Migración `20261209000000_perfil_admin.sql`.
 
+v1.5: cualquier persona crea su perfil desde "¿Quién eres?" o el selector (como miembro x1); las tareas pueden tener preguntas con opciones que suman o restan puntos y puntos extra por responder "Sí"; corregido el bloqueo de desplazamiento tras cerrar hojas. Migración `20261210000000_perfiles_factores.sql`.
+
 v1.3 (fase 2): pestaña Mapa con mapa de calor y detalle por día, estadísticas por persona, tarea y zona (7/30/90 días), historial filtrable con scroll infinito, exportar CSV para Excel, resumen semanal desde Casa. Migración `20261207000000_analisis.sql`.
 
 
@@ -28,7 +30,7 @@ Al crear la casa se cargan 5 zonas, 7 tareas y 3 premios de ejemplo; desde v1.4 
 ### 1. Supabase
 1. Crea un proyecto en supabase.com (región São Paulo, la más cercana a Chile).
 2. Authentication > Sign In / Providers: activa **Allow anonymous sign-ins**. Cada teléfono entra como usuario anónimo y luego se vincula a la casa con un código.
-3. SQL Editor: pega y ejecuta, en orden, cada archivo de `supabase/migrations/` (`20261205000000_init.sql`, `20261206000000_rendimiento.sql`, `20261207000000_analisis.sql`, `20261208000000_protecciones.sql`, `20261209000000_perfil_admin.sql`).
+3. SQL Editor: pega y ejecuta, en orden, cada archivo de `supabase/migrations/` (`20261205000000_init.sql`, `20261206000000_rendimiento.sql`, `20261207000000_analisis.sql`, `20261208000000_protecciones.sql`, `20261209000000_perfil_admin.sql`, `20261210000000_perfiles_factores.sql`).
    Con la CLI: `supabase link --project-ref TU_REF` y luego `supabase db push`.
 4. Project Settings > API: copia la URL y la clave pública (anon / publishable). Nunca uses la `service_role` en la app.
 

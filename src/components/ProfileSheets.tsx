@@ -64,6 +64,12 @@ export function ProfileSwitcher() {
                   </button>
                 )
               })}
+              <button type="button" className="card tap stack center gap-8" style={{ padding: '14px 6px 10px', borderStyle: 'dashed' }}
+                onClick={() => { haptic(); openPage('/nuevo-perfil') }}>
+                <span style={{ width: 64, height: 64, borderRadius: '50%', border: '2px dashed var(--line)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="plus" size={28} stroke={3} color="var(--mute)" /></span>
+                <span className="t-sm">Agregar</span>
+              </button>
             </div>
             <div className="grid2">
               <button type="button" className="btn ghost plain" onClick={() => { haptic(); openPage('/perfil') }}>

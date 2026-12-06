@@ -105,10 +105,12 @@ export function AdminTasks() {
 // Editor de tarea (P18)
 // ---------------------------------------------------------------------
 
-const KIND_LABEL: Record<FieldKind, string> = { zone: 'Zona de la casa', yesno: 'Sí / No', note: 'Nota (texto opcional)' }
-const KIND_DEFAULT: Record<FieldKind, string> = { zone: '¿En qué parte de la casa?', yesno: '', note: 'Nota' }
+const KIND_LABEL: Record<FieldKind, string> = { zone: 'Zona de la casa', yesno: 'Sí / No', note: 'Nota (texto opcional)', choice: 'Opciones' }
+const KIND_DEFAULT: Record<FieldKind, string> = { zone: '¿En qué parte de la casa?', yesno: '', note: 'Nota', choice: '' }
 
-interface DraftField { key: string; id: string | null; kind: FieldKind; label: string }
+interface DraftOption { id: string; label: string; points: number }
+interface DraftField { key: string; id: string | null; kind: FieldKind; label: string; yes_points: number; options: DraftOption[] }
+const newOption = (label = ''): DraftOption => ({ id: crypto.randomUUID().replace(/-/g, '').slice(0, 12), label, points: 0 })
 
 export function AdminTaskEditor() {
   const { id } = useParams()
@@ -128,14 +130,22 @@ function TaskForm({ task }: { task?: Task }) {
   const [icon, setIcon] = useState(task?.icon ?? 'broom')
   const [points, setPoints] = useState(task?.points ?? 5)
   const [fields, setFields] = useState<DraftField[]>(() =>
-    (task?.task_fields ?? []).map((f) => ({ key: f.id, id: f.id, kind: f.kind, label: f.label })))
+    (task?.task_fields ?? []).map((f) => ({ key: f.id, id: f.id, kind: f.kind, label: f.label,
+      yes_points: f.yes_points ?? 0, options: (f.options ?? []).map((o) => ({ ...o })) })))
   const [err, setErr] = useState<string | null>(null)
   const archive = useSheet('archivar')
 
   const has = (k: FieldKind) => fields.some((f) => f.kind === k)
-  const add = (kind: FieldKind) => { haptic(); setFields([...fields, { key: crypto.randomUUID(), id: null, kind, label: KIND_DEFAULT[kind] }]) }
+  const add = (kind: FieldKind) => {
+    haptic()
+    setFields([...fields, { key: crypto.randomUUID(), id: null, kind, label: KIND_DEFAULT[kind], yes_points: 0,
+      options: kind === 'choice' ? [newOption(), newOption()] : [] }])
+  }
+  const patch = (key: string, ch: Partial<DraftField>) => setFields(fields.map((x) => x.key === key ? { ...x, ...ch } : x))
   const invalid = !name.trim() ? 'Escribe el nombre de la tarea.'
-    : fields.some((f) => !f.label.trim()) ? 'Escribe la pregunta de cada detalle.' : null
+    : fields.some((f) => !f.label.trim()) ? 'Escribe la pregunta de cada detalle.'
+    : fields.some((f) => f.kind === 'choice' && (f.options.length < 2 || f.options.some((o) => !o.label.trim())))
+      ? 'Cada pregunta con opciones necesita al menos 2 opciones con texto.' : null
 
   const save = async () => {
     if (invalid) { setErr(invalid); return }
@@ -143,7 +153,8 @@ function TaskForm({ task }: { task?: Task }) {
     try {
       await admin.mutateAsync(() => supabase.rpc('save_task', {
         p_task: task?.id ?? null, p_name: name.trim(), p_icon: icon, p_points: points,
-        p_fields: fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label.trim() })),
+        p_fields: fields.map((f) => ({ id: f.id, kind: f.kind, label: f.label.trim(), yes_points: f.yes_points,
+          options: f.options.map((o) => ({ id: o.id, label: o.label.trim(), points: o.points })) })),
       }))
       back()
     } catch (e) { setErr(errMsg(e)) }
@@ -191,13 +202,42 @@ function TaskForm({ task }: { task?: Task }) {
                   onClick={() => { haptic(); setFields(fields.filter((x) => x.key !== f.key)) }}><Icon name="close" size={18} /></button>
               </div>
               <input className="input" value={f.label} maxLength={60} aria-label="Pregunta"
-                placeholder={f.kind === 'yesno' ? '¿Pusiste bolsa nueva?' : 'Pregunta'}
-                onChange={(e) => setFields(fields.map((x) => x.key === f.key ? { ...x, label: e.target.value } : x))} />
+                placeholder={f.kind === 'yesno' ? '¿Pusiste bolsa nueva?' : f.kind === 'choice' ? '¿Cuántas bolsas?' : 'Pregunta'}
+                onChange={(e) => patch(f.key, { label: e.target.value })} />
+              {f.kind === 'yesno' && (
+                <div className="stack gap-8">
+                  <span className="t-cap">Puntos extra si responde «Sí» (0 = no cambia el puntaje)</span>
+                  <Stepper label="Puntos extra por Sí" value={f.yes_points} min={-100} max={100} onChange={(v) => patch(f.key, { yes_points: v })} />
+                </div>
+              )}
+              {f.kind === 'choice' && (
+                <div className="stack gap-8">
+                  <span className="t-cap">Opciones y puntos que suman (o restan) a la tarea</span>
+                  {f.options.map((o, j) => (
+                    <div key={o.id} className="stack gap-8" style={{ borderTop: j ? '2px solid var(--line)' : 0, paddingTop: j ? 8 : 0 }}>
+                      <div className="row gap-8">
+                        <input className="input grow" value={o.label} maxLength={40} aria-label={`Opción ${j + 1}`} placeholder={`Opción ${j + 1}`}
+                          onChange={(e) => patch(f.key, { options: f.options.map((x) => x.id === o.id ? { ...x, label: e.target.value } : x) })} />
+                        <button type="button" className="iconbtn" style={{ width: 44, height: 44 }} aria-label="Quitar opción"
+                          disabled={f.options.length <= 2}
+                          onClick={() => { haptic(); patch(f.key, { options: f.options.filter((x) => x.id !== o.id) }) }}><Icon name="close" size={18} /></button>
+                      </div>
+                      <Stepper label={`Puntos de ${o.label || `opción ${j + 1}`}`} value={o.points} min={-100} max={100}
+                        onChange={(v) => patch(f.key, { options: f.options.map((x) => x.id === o.id ? { ...x, points: v } : x) })} />
+                    </div>
+                  ))}
+                  {f.options.length < 8 && (
+                    <button type="button" className="btn ghost sm" onClick={() => { haptic(); patch(f.key, { options: [...f.options, newOption()] }) }}>
+                      <Icon name="plus" size={18} /> Agregar opción</button>
+                  )}
+                </div>
+              )}
             </div>
           ))}
           <div className="chips" role="group" aria-label="Agregar detalle">
             <button type="button" className="chip" disabled={has('zone')} style={{ opacity: has('zone') ? .45 : 1 }} onClick={() => add('zone')}><Icon name="plus" size={18} /> Zona</button>
             <button type="button" className="chip" onClick={() => add('yesno')}><Icon name="plus" size={18} /> Sí / No</button>
+            <button type="button" className="chip" onClick={() => add('choice')}><Icon name="plus" size={18} /> Opciones</button>
             <button type="button" className="chip" disabled={has('note')} style={{ opacity: has('note') ? .45 : 1 }} onClick={() => add('note')}><Icon name="plus" size={18} /> Nota</button>
           </div>
         </div>

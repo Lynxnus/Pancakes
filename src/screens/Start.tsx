@@ -4,6 +4,7 @@ import { useProfiles } from '../lib/data'
 import { haptic, useGo } from '../lib/native'
 import { errMsg } from '../lib/supabase'
 import { Avatar } from '../components/Avatar'
+import { Icon } from '../components/Icon'
 import { Mascot } from '../components/Mascot'
 import { useState } from 'react'
 
@@ -75,6 +76,13 @@ function ProfilePicker() {
             <span style={{ height: 22 }}>{p.role === 'admin' && <span className="pill gold">ADMIN</span>}</span>
           </button>
         ))}
+        <button type="button" className="card tap stack center gap-10" style={{ padding: '18px 10px 14px', borderStyle: 'dashed' }}
+          disabled={!!busy} onClick={() => { haptic(); go('/nuevo-perfil') }}>
+          <span style={{ width: 96, height: 96, borderRadius: '50%', background: 'var(--bg-2, #F7F7F7)', border: '2px dashed var(--line)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon name="plus" size={40} stroke={3} color="var(--mute)" /></span>
+          <span className="t-lg">Agregar</span>
+          <span style={{ height: 22 }} />
+        </button>
       </div>
       {err && <p className="t-body" role="alert" style={{ color: 'var(--red)', textAlign: 'center', marginTop: 16 }}>{err}</p>}
     </main>

@@ -8,6 +8,7 @@ import { OfflineBadge, UpdatePrompt } from './components/Status'
 import { Start, Splash } from './screens/Start'
 // Solo se usan la primera vez en cada teléfono: se cargan bajo demanda.
 const Setup = lazy(() => import('./screens/Setup').then((m) => ({ default: m.Setup })))
+const NuevoPerfil = lazy(() => import('./screens/NuevoPerfil').then((m) => ({ default: m.NuevoPerfil })))
 const Join = lazy(() => import('./screens/Join').then((m) => ({ default: m.Join })))
 import { Pin } from './screens/Pin'
 import { Ranking } from './screens/Ranking'
@@ -61,6 +62,7 @@ export const router = createBrowserRouter([
       { path: '/bienvenida', element: <Setup /> },
       { path: '/vincular', element: <Join /> },
       { path: '/pin/:id', element: <Pin /> },
+      { path: '/nuevo-perfil', element: <NuevoPerfil /> },
       {
         element: <RequireProfile />,
         children: [
