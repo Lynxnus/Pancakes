@@ -34,9 +34,18 @@ export function useSheet(name: string) {
 // todavía anima su salida, guardar y restaurar el valor anterior dejaba la página
 // bloqueada para siempre (no se podía deslizar, p. ej. en "Nuevo perfil").
 let locks = 0
+/** El fondo solo se bloquea si de verdad hay una hoja en pantalla: así nunca queda pegado. */
+export function syncScrollLock() {
+  const on = locks > 0 && !!document.querySelector('.sheet')
+  document.documentElement.style.overflow = on ? 'hidden' : ''
+}
 function lockScroll(d: 1 | -1) {
   locks = Math.max(0, locks + d)
-  document.documentElement.style.overflow = locks > 0 ? 'hidden' : ''
+  syncScrollLock()
+  if (d < 0) setTimeout(syncScrollLock, 0)
+}
+if (typeof window !== 'undefined') {
+  for (const ev of ['popstate', 'pageshow', 'focus']) window.addEventListener(ev, () => setTimeout(syncScrollLock, 50))
 }
 
 // Curva de las hojas de iOS: arranca rápido y se asienta sin rebote.

@@ -40,6 +40,8 @@ export interface Household {
   featured_task_id: string | null
   featured_multiplier: number
   featured_on: string | null
+  /** v1.6: cada registro necesita el PIN de otra persona. Falta en cachés antiguas. */
+  approval_required?: boolean
 }
 
 export interface Reaction { log_id: string; profile_id: string; kind: ReactionKind; created_at: string }

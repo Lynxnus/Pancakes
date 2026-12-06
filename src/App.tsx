@@ -14,7 +14,7 @@ import { Pin } from './screens/Pin'
 import { Ranking } from './screens/Ranking'
 import { Casa } from './screens/Casa'
 import { Mapa } from './screens/Mapa'
-import { Register, TaskDetail } from './screens/Register'
+import { Approve, Register, TaskDetail } from './screens/Register'
 import { Celebrate } from './screens/Celebrate'
 import { Resumen } from './screens/Resumen'
 import { Insignias, Perfil, Premios } from './screens/Perfil'
@@ -77,6 +77,7 @@ export const router = createBrowserRouter([
           },
           { path: '/registrar', element: <Register /> },
           { path: '/registrar/:id', element: <TaskDetail /> },
+          { path: '/registrar/:id/aprobar', element: <Approve /> },
           { path: '/celebrar', element: <Celebrate /> },
           { path: '/resumen', element: <Resumen /> },
           { path: '/perfil', element: <Perfil /> },

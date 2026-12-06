@@ -49,7 +49,37 @@ export function AdminHome() {
           </button>
         ))}
       </div>
+      <ApprovalToggle />
     </AdminScreen>
+  )
+}
+
+/** Aprobación de registros (v1.6): con ella activa, cada registro necesita el PIN de otra persona. */
+function ApprovalToggle() {
+  const { data: house } = useHousehold()
+  const { data: profiles } = useProfiles()
+  const admin = useAdmin()
+  const on = !!house?.approval_required
+  const withPin = profiles?.filter((p) => p.has_pin).length ?? 0
+  return (
+    <div className="card stack gap-10" style={{ marginTop: 16, padding: 16 }}>
+      <div className="row gap-12">
+        <div className="stack gap-6 grow">
+          <span className="t-md">Aprobación de registros</span>
+          <span className="t-cap">{on
+            ? 'Activa: para registrar, otra persona escribe su PIN en el teléfono.'
+            : 'Desactivada: cada persona registra sola.'}</span>
+        </div>
+        <button type="button" role="switch" aria-checked={on} aria-label="Aprobación de registros" disabled={!house || admin.isPending}
+          onClick={() => { haptic(); admin.mutate(() => supabase.from('household').update({ approval_required: !on }).eq('id', 1)) }}
+          style={{ width: 60, height: 36, borderRadius: 18, flexShrink: 0, position: 'relative', background: on ? 'var(--prim)' : 'var(--line)',
+            boxShadow: `inset 0 0 0 2px ${on ? 'var(--prim-d)' : 'var(--line)'}`, transition: 'background-color 200ms' }}>
+          <span style={{ position: 'absolute', top: 4, left: 4, width: 28, height: 28, borderRadius: '50%', background: '#fff',
+            boxShadow: '0 2px 0 rgba(0,0,0,.15)', transform: on ? 'translateX(24px)' : 'none', transition: 'transform 200ms var(--ease-ios)' }} />
+        </button>
+      </div>
+      {on && withPin < 2 && <span className="t-cap" style={{ color: 'var(--red)' }}>Solo {withPin === 1 ? 'un perfil tiene' : 'ningún perfil tiene'} PIN: para aprobar se necesita el PIN de otra persona.</span>}
+    </div>
   )
 }
 
