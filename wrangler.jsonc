@@ -1,6 +1,8 @@
 {
-  "name": "pancakes",
-  "compatibility_date": "2026-12-01",
+  "name": "...",                     // el que ya tienes, no lo cambies
+  "compatibility_date": "...",       // el que ya tienes
+  "workers_dev": true,               // la URL *.workers.dev de la app sigue activa
+  "preview_urls": false,             // sin URLs de vista previa por cada versión
   "assets": {
     "directory": "./dist",
     "not_found_handling": "single-page-application"
