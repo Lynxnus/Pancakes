@@ -5,6 +5,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister'
 import { router } from './App'
+import { CACHE_VERSION } from './lib/data'
 import { SessionProvider } from './lib/session'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { SUPABASE_URL } from './lib/supabase'
@@ -34,7 +35,7 @@ createRoot(document.getElementById('root')!).render(
     <ErrorBoundary>
       <PersistQueryClientProvider client={queryClient}
         persistOptions={{
-          persister, maxAge: 1000 * 60 * 60 * 24 * 7, buster: __APP_VERSION__,
+          persister, maxAge: 1000 * 60 * 60 * 24 * 7, buster: CACHE_VERSION,
           // Historial y detalle de días no se guardan: pueden ser grandes y se piden al abrirlos.
           dehydrateOptions: { shouldDehydrateQuery: (q) => q.state.status === 'success' && !['history', 'day'].includes(String(q.queryKey[0])) },
         }}>

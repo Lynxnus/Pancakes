@@ -18,6 +18,13 @@ async function q<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promise<
 const num = <T extends object>(rows: T[], keys: (keyof T)[]) =>
   rows.map((r) => { const o = { ...r }; for (const k of keys) (o[k] as unknown) = Number(r[k]); return o })
 
+/**
+ * Versión de la FORMA de los datos guardados en el teléfono. Subirla solo cuando cambie la
+ * estructura de alguna consulta (columnas, tipos, claves). Si no cambia, las actualizaciones
+ * de la app conservan la caché y la app abre al instante con los últimos datos.
+ */
+export const CACHE_VERSION = 'datos-1'
+
 const FEED_COLS = 'id, profile_id, task_id, task_name, task_icon, base_points, multiplier, points, featured, zone_id, note, logged_on, created_at, reactions(*)'
 const FEED_MAX = 40
 

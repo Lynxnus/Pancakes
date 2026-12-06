@@ -1,4 +1,4 @@
-# CLAUDE.md — Pancakes (CLD Pancakes v1.3.1)
+# CLAUDE.md — Pancakes (CLD Pancakes v1.3.2)
 
 Contexto para continuar el desarrollo. Escrito al traspasar el proyecto desde un chat de Claude.
 Leer completo antes del primer cambio. Detalles de puesta en marcha en `README.md`; plan de rendimiento en `docs/RENDIMIENTO.md`.
@@ -21,7 +21,7 @@ Plataforma familiar para registrar las tareas del hogar de **una sola casa** con
 - Quiere franqueza: señalar errores y alternativas reales, no complacencia (tampoco inventar problemas).
 - Trabaja en **Windows**; la app se usa en **iPhone con Safari**, principalmente instalada en la pantalla de inicio. Varias personas pueden compartir un teléfono.
 - Convención de nombres para carpetas/archivos principales que se entregan: `CLD [Proyecto] v[X].[Y]` (p. ej. `CLD Pancakes v1.4`). No aplica a archivos internos.
-- Versión actual: **1.3.1** (`package.json`). Subir la versión en cada entrega (el número también invalida la caché persistida del cliente).
+- Versión actual: **1.3.2** (`package.json`). Subir la versión en cada entrega (no borra la caché del teléfono; eso lo controla `CACHE_VERSION`).
 
 ## Despliegue y entorno (no cambiar sin preguntar)
 
@@ -81,7 +81,7 @@ Recuperación ante bloqueos (admin borrado, PIN olvidado, código perdido): secc
 - **Mutaciones optimistas**: `applyLog(qc, log, ±1, me)` es la única función que aplica un registro a feed, rankings (según rango de fechas de la clave), puntos, puntos de la casa y `myStats`. La usan registrar, deshacer y el tiempo real.
 - **Tiempo real aplicado directo**: eventos INSERT/DELETE de `logs` y de `reactions` se aplican a la caché sin recargar. Eco propio ignorado con `ownIds` y el contador `registering`. Otras tablas invalidan claves (`INVALIDATE`). Vistas de análisis (`ANALYSIS`) se invalidan con debounce; solo se recargan las montadas. `logs` y `reactions` tienen `replica identity full` (el DELETE trae la fila completa).
 - **Cambio de perfil instantáneo** (`switchProfile`): la UI cambia ya; `ready()` es una promesa que toda escritura debe esperar antes de llamar al servidor, para no escribir a nombre del perfil anterior.
-- Caché persistida excluye `history` y `day`. `myStats` (conteos de tareas, últimas respuestas, días recientes) reemplaza bajar registros completos.
+- Caché persistida (vista previa al abrir) excluye `history` y `day`. Se invalida con `CACHE_VERSION` en `data.ts`, **no** con la versión de la app: subirla solo si cambia la forma de alguna consulta. `myStats` (conteos de tareas, últimas respuestas, días recientes) reemplaza bajar registros completos.
 - Análisis: todo agregado en SQL; historial paginado por cursor `(created_at, id)` de a 30; exportación en bloques de 1.000. Filtros y vista de Mapa viven en la URL (`?v=&r=&m=&d=&p=&t=&desde=&hasta=`).
 
 ## Reglas de "sensación nativa" en Safari iOS
