@@ -1,11 +1,11 @@
-# CLAUDE.md — Pancakes (CLD Pancakes v1.3.2)
+# CLAUDE.md — Pancakes (CLD Pancakes v1.4)
 
 Contexto para continuar el desarrollo. Escrito al traspasar el proyecto desde un chat de Claude.
 Leer completo antes del primer cambio. Detalles de puesta en marcha en `README.md`; plan de rendimiento en `docs/RENDIMIENTO.md`.
 
 ## Qué es
 
-Plataforma familiar para registrar las tareas del hogar de **una sola casa** con puntos. Cada integrante tiene perfil, registra lo que hizo (con detalles: zona, sí/no, nota), suma puntos y compite en un ranking. Incluye feed con reacciones, racha, mascota que crece con los puntos de la casa, análisis (mapa de calor, estadísticas, historial, CSV) y resumen semanal.
+Plataforma familiar para registrar las tareas del hogar de **una sola casa** con puntos. Cada integrante tiene perfil, registra lo que hizo (con detalles: zona, sí/no, nota), suma puntos y compite en un ranking. Incluye feed con reacciones, racha, mascota que crece con los puntos de la casa, análisis (mapa de calor, estadísticas, historial, CSV), resumen semanal, perfil con premios e insignias, y panel de administración.
 
 ### Premisas del producto (no romperlas)
 
@@ -21,7 +21,7 @@ Plataforma familiar para registrar las tareas del hogar de **una sola casa** con
 - Quiere franqueza: señalar errores y alternativas reales, no complacencia (tampoco inventar problemas).
 - Trabaja en **Windows**; la app se usa en **iPhone con Safari**, principalmente instalada en la pantalla de inicio. Varias personas pueden compartir un teléfono.
 - Convención de nombres para carpetas/archivos principales que se entregan: `CLD [Proyecto] v[X].[Y]` (p. ej. `CLD Pancakes v1.4`). No aplica a archivos internos.
-- Versión actual: **1.3.2** (`package.json`). Subir la versión en cada entrega (no borra la caché del teléfono; eso lo controla `CACHE_VERSION`).
+- Versión actual: **1.4.0** (`package.json`). Subir la versión en cada entrega (no borra la caché del teléfono; eso lo controla `CACHE_VERSION`).
 
 ## Despliegue y entorno (no cambiar sin preguntar)
 
@@ -47,6 +47,7 @@ supabase/migrations/
   20261206000000_rendimiento.sql   RLS con (select f()), profile_totals + triggers, home_snapshot, my_task_stats, índices
   20261207000000_analisis.sql      daily_activity, stats_range, weekly_summary, índice de historial
   20261208000000_protecciones.sql  no borrar último admin ni PIN en uso (también desde Table Editor)
+  20261209000000_perfil_admin.sql  create_profile, save_task, set_sort_order, my_badges, guarda de INSERT en profiles, rewards en home_snapshot
 tests/sql/                         pruebas de BD contra Postgres local (ver "Verificación")
 src/lib/
   supabase.ts   cliente y errMsg()
@@ -55,8 +56,9 @@ src/lib/
   native.ts     navegación con transiciones, háptica, teclado, scroll, onResume, store
   dates.ts      fechas 'YYYY-MM-DD' en zona horaria de la casa
   points.ts colors.ts csv.ts types.ts
-src/components/ AppShell (pestañas + barra deshacer), Sheet, ProfileSheets (selector de perfil + ajustes), PinPad, TopBar, Icon, Mascot, Avatar, LogRow, Status (actualización, sin conexión, instalar)
-src/screens/    Start (decide pantalla + "¿Quién eres?"), Setup, Join, Pin, Ranking, Casa, Mapa (4 vistas), Register (+TaskDetail), Celebrate, Resumen
+src/components/ AppShell (pestañas + barra deshacer), Sheet, ProfileSheets (selector de perfil + ajustes), PinPad, PinFlow (PIN nuevo x2, con verificación del actual), Kit (useFlash, ConfirmSheet, Stepper, MoveButtons, Archived), TopBar, Icon, Mascot, Avatar, LogRow, Status
+src/screens/    Start (decide pantalla + "¿Quién eres?"), Setup, Join, Pin, Ranking, Casa, Mapa (4 vistas), Register (+TaskDetail), Celebrate, Resumen, Perfil (Perfil, Premios, Insignias)
+src/screens/admin/ common (RequireAdmin con PIN por sesión, AdminScreen, useSortable), Tareas (panel, lista, editor), Catalogos (zonas, premios y canjes, destacada), Personas (perfiles, registros, teléfonos). Carga diferida.
 ```
 
 ## Modelo de acceso y seguridad (BD)
@@ -66,9 +68,10 @@ src/screens/    Start (decide pantalla + "¿Quién eres?"), Setup, Join, Pin, Ra
 3. La persona elige perfil: `enter_profile(perfil, pin)` guarda `devices.active_profile_id`. PIN de 4 dígitos con bcrypt en `profile_secret` (tabla sin políticas = ilegible por la API); 5 fallos bloquean 60 s. El admin siempre tiene PIN.
 4. Funciones de acceso (SECURITY DEFINER): `is_device()`, `me()`, `is_admin()`, `house_today()`. **En políticas siempre envueltas: `(select is_device())`**, así Postgres las evalúa una vez por consulta (initplan), no por fila.
 5. Escrituras sensibles solo por RPC: `register_log` (calcula puntos = tarea × destacada del día × multiplicador del perfil y guarda copia de nombre/ícono/puntos), `redeem_reward`, `set_profile_pin`, `regenerate_join_code`. INSERT directo a `logs`, `redemptions`, `devices` está revocado.
-6. Deshacer: el autor puede borrar su registro durante 5 minutos (política `logs_undo`). El admin puede editar/borrar cualquier registro (políticas ya existen; falta UI).
+6. Deshacer: el autor puede borrar su registro durante 5 minutos (política `logs_undo`). El admin edita (puntos, zona) o borra cualquier registro desde Administración > Registros.
 7. Reacciones: solo a registros de otra persona.
 8. `profile_totals` (total, logs, spent) se mantiene por triggers en `logs` y `redemptions`; ranking total, puntos disponibles y mascota lo leen sin recorrer `logs`.
+8b. Administración (v1.4): catálogos y `household` se escriben directo con RLS (`is_admin()`); lo que debe ser atómico va por RPC: `create_profile` (perfil + PIN), `save_task` (tarea + detalles; máx. una zona y una nota; el tipo de un detalle existente no cambia), `set_sort_order` (lista blanca de tablas). `guard_profiles_insert` (SECURITY INVOKER a propósito) impide que un INSERT directo por la API marque `has_pin` o cree un admin; desde funciones SECURITY DEFINER y el Table Editor sí se permite. Nada se borra en catálogos: se archiva.
 9. Riesgos conocidos: quien abra la URL antes de crear la casa podría crearla (ya creada en producción); usuarios anónimos se acumulan en Auth (inofensivo); el plan gratis de Supabase pausa el proyecto tras 7 días sin uso.
 
 Recuperación ante bloqueos (admin borrado, PIN olvidado, código perdido): sección "Recuperación" del README.
@@ -81,6 +84,8 @@ Recuperación ante bloqueos (admin borrado, PIN olvidado, código perdido): secc
 - **Mutaciones optimistas**: `applyLog(qc, log, ±1, me)` es la única función que aplica un registro a feed, rankings (según rango de fechas de la clave), puntos, puntos de la casa y `myStats`. La usan registrar, deshacer y el tiempo real.
 - **Tiempo real aplicado directo**: eventos INSERT/DELETE de `logs` y de `reactions` se aplican a la caché sin recargar. Eco propio ignorado con `ownIds` y el contador `registering`. Otras tablas invalidan claves (`INVALIDATE`). Vistas de análisis (`ANALYSIS`) se invalidan con debounce; solo se recargan las montadas. `logs` y `reactions` tienen `replica identity full` (el DELETE trae la fila completa).
 - **Cambio de perfil instantáneo** (`switchProfile`): la UI cambia ya; `ready()` es una promesa que toda escritura debe esperar antes de llamar al servidor, para no escribir a nombre del perfil anterior.
+- `useAdmin()` ejecuta un cambio de administración y luego recarga el snapshot e invalida `['admin', ...]`. `useAdminLog()` edita/borra registros; al borrar marca el id en `ownIds` para no descontarlo dos veces cuando llega el DELETE por tiempo real.
+- `PinPad` lee `check`/`onOk` desde una ref: la verificación corre una sola vez por PIN aunque el padre se redibuje (antes de v1.4 podía repetirse y, con `PinFlow`, guardar dos veces y retroceder de más).
 - Caché persistida (vista previa al abrir) excluye `history` y `day`. Se invalida con `CACHE_VERSION` en `data.ts`, **no** con la versión de la app: subirla solo si cambia la forma de alguna consulta. `myStats` (conteos de tareas, últimas respuestas, días recientes) reemplaza bajar registros completos.
 - Análisis: todo agregado en SQL; historial paginado por cursor `(created_at, id)` de a 30; exportación en bloques de 1.000. Filtros y vista de Mapa viven en la URL (`?v=&r=&m=&d=&p=&t=&desde=&hasta=`).
 
@@ -110,16 +115,15 @@ Lienzo de diseño con todas las pantallas (incluidas las de fases 3 y 4): https:
 |---|---|---|
 | 1 | Acceso, perfiles, registrar, celebración, deshacer, ranking, racha, mascota, feed, tiempo real | Hecha |
 | 2 | Mapa de calor, estadísticas persona/tarea/zona, historial, CSV, resumen semanal | Hecha (v1.3) |
-| 3 | Mi perfil, premios y canje, insignias | **Siguiente** |
-| 4 | Panel de administración | Pendiente |
+| 3 | Mi perfil, premios y canje, insignias | Hecha (v1.4) |
+| 4 | Panel de administración | Hecha (v1.4) |
 
-**Fase 3**
-- *Mi perfil* (P13): avatar, racha, puntos totales vs disponibles (explicar la diferencia), insignias destacadas, botón canjear, cambiar PIN propio (`set_profile_pin` ya permite al propio perfil).
-- *Premios* (P14): lista desde `rewards`; canjear con `redeem_reward` (ya existe y valida saldo con bloqueo); confirmación en hoja; deshabilitado con "Faltan N" si no alcanza. Falta en `data.ts`: `useRewards`, `useRedeem` (optimista sobre `points`), y `rewards` en `home_snapshot` o consulta propia. Considerar mostrar canjes recientes en el feed.
-- *Insignias* (P15): logros como primera vez, 10 veces una tarea, semana completa (registró los 7 días), racha 7/30, primer premio, todas las zonas, 1.000 puntos. Recomendación: calcularlas en SQL (`my_badges()` o dentro de `my_task_stats`) en vez de bajar registros; derivadas, sin tabla, salvo que se quiera fecha de obtención.
-- El usuario ya pidió antes (pendiente de su confirmación) adelantar parte del admin: crear perfiles y cambiar PIN desde la app, para no usar el Table Editor.
-
-**Fase 4** (P16–P23): perfiles (crear, color, rol, PIN, multiplicador, archivar), tareas con ícono, puntaje y campos de detalle (zona / sí-no / nota, orden), catálogo de zonas, premios, tarea destacada del día con multiplicador (`household.featured_*`), edición y borrado de cualquier registro (las políticas ya lo permiten; los triggers mantienen los totales), lista y revocación de dispositivos, regenerar código (ya está en Ajustes). Versión de escritorio útil para el admin (P24).
+**Pendientes y decisiones abiertas tras v1.4**
+- Canjes en el feed de Casa: no se agregaron (el feed y `applyLog` son solo de registros). Hoy se ven en Premios (los propios) y en Administración > Premios (todos).
+- Insignias sin fecha de obtención (derivadas). Si se quiere "conseguida el…", hace falta una tabla y un trigger.
+- Editar un registro no cambia `answers` (solo `zone_id` y `points`); las estadísticas usan `zone_id`.
+- Escritorio (P24): solo el panel de administración se ensancha (`.screen.wide`); el resto sigue en 640 px.
+- Push notifications: postergadas (decisión del usuario).
 
 **Pendientes de rendimiento** (`docs/RENDIMIENTO.md`): persister de caché en IndexedDB (localStorage es síncrono), aislar la cuenta regresiva de la celebración, recortar columnas, precarga en reposo, medición con `web-vitals`.
 
