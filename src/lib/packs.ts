@@ -10,11 +10,15 @@ export function plural(name: string, n: number) {
   return w.normalize('NFD').replace(/[\u0301]/g, '').normalize('NFC') + 'es'
 }
 
+/** Femeninos comunes que no terminan en -a. */
+const FEM = new Set(['fuente', 'llave', 'sarten', 'sartén', 'cama', 'mano', 'foto', 'moto', 'leche', 'carne', 'base', 'red', 'pared', 'calle', 'noche', 'flor', 'piel', 'ropa', 'mesa'])
+
 /** Pregunta por defecto de un ítem: "¿Cuántos platos?", "¿Cuántas ollas?". */
 export function defaultLabel(name: string) {
   const w = name.trim().toLowerCase()
   if (!w) return ''
-  const fem = /as?$/.test(w) && !/(ma|mas|pa|pas|ta|tas)$/.test(w) || /(ción|ciones|dad|dades)$/.test(w)
+  const fem = /as?$/.test(w) && !/(ma|mas|pa|pas|ta|tas)$/.test(w) || /(ción|ciones|dad|dades|umbre|umbres)$/.test(w)
+    || FEM.has(w.split(' ')[0].replace(/s$/, ''))
   return `¿${fem ? 'Cuántas' : 'Cuántos'} ${plural(w, 2)}?`
 }
 

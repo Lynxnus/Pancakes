@@ -9,7 +9,7 @@ import { pointsRange } from '../../lib/points'
 import { Icon, TaskTile, UiTile } from '../../components/Icon'
 import { Archived, ErrorText, MoveButtons } from '../../components/Kit'
 import { AdminScreen, useShortcut, useSortable, useWide } from './common'
-import { TaskForm } from './Editor'
+import { TaskForm, takeDeskReturn } from './Editor'
 
 // ---------------------------------------------------------------------
 // Panel (P16)
@@ -178,7 +178,7 @@ function AdminTasksDesk() {
   const admin = useAdmin()
   const [q, setQ] = useState('')
   const [showArchived, setShowArchived] = useState(false)
-  const [picked, setPicked] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(takeDeskReturn)
   const search = useRef<HTMLInputElement>(null)
   const active = data?.filter((t) => !t.archived) ?? []
   const s = useSortable('tasks', active)
