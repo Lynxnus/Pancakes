@@ -14,6 +14,8 @@ v1.7: el PIN de un perfil se pide solo la primera vez en cada teléfono (se pued
 
 v1.8: administración pensada para escritorio (barra lateral, tablas editables, editor al costado, selección múltiple de registros, casa y aprobación en una pantalla, atajos de teclado). Migración `20261213000000_admin_escritorio.sql`.
 
+v1.9: puntaje por cantidades con packs reutilizables (ítems con peso, curvatura, máximo y contador o slider; escala por tarea con un ejemplo o un número; calibración comparando parejas), emojis en las tareas con sugerencias según el nombre, editor de tareas por pasos, tarea rápida desde Registrar (admin) y arreglo del aviso de actualización que reaparecía. Migración `20261214000000_cantidades.sql`.
+
 v1.3 (fase 2): pestaña Mapa con mapa de calor y detalle por día, estadísticas por persona, tarea y zona (7/30/90 días), historial filtrable con scroll infinito, exportar CSV para Excel, resumen semanal desde Casa. Migración `20261207000000_analisis.sql`.
 
 
@@ -36,7 +38,7 @@ Al crear la casa se cargan 5 zonas, 7 tareas y 3 premios de ejemplo; desde v1.4 
 ### 1. Supabase
 1. Crea un proyecto en supabase.com (región São Paulo, la más cercana a Chile).
 2. Authentication > Sign In / Providers: activa **Allow anonymous sign-ins**. Cada teléfono entra como usuario anónimo y luego se vincula a la casa con un código.
-3. SQL Editor: pega y ejecuta, en orden, cada archivo de `supabase/migrations/` (`20261205000000_init.sql`, `20261206000000_rendimiento.sql`, `20261207000000_analisis.sql`, `20261208000000_protecciones.sql`, `20261209000000_perfil_admin.sql`, `20261210000000_perfiles_factores.sql`, `20261211000000_aprobacion.sql`, `20261212000000_perfil_confiable.sql`, `20261213000000_admin_escritorio.sql`).
+3. SQL Editor: pega y ejecuta, en orden, cada archivo de `supabase/migrations/` (`20261205000000_init.sql`, `20261206000000_rendimiento.sql`, `20261207000000_analisis.sql`, `20261208000000_protecciones.sql`, `20261209000000_perfil_admin.sql`, `20261210000000_perfiles_factores.sql`, `20261211000000_aprobacion.sql`, `20261212000000_perfil_confiable.sql`, `20261213000000_admin_escritorio.sql`, `20261214000000_cantidades.sql`).
    Con la CLI: `supabase link --project-ref TU_REF` y luego `supabase db push`.
 4. Project Settings > API: copia la URL y la clave pública (anon / publishable). Nunca uses la `service_role` en la app.
 
@@ -71,7 +73,7 @@ Esa línea hace lo que antes hacía `public/_redirects`: que abrir o recargar un
 - **Dispositivo**: sesión anónima de Supabase Auth. Sin vincular no ve ni escribe nada (verificado con pruebas de RLS).
 - **Vinculación**: `join_household(código)`. El código se guarda con hash bcrypt y cada intento tarda 0,6 s.
 - **Perfil activo**: `enter_profile(perfil, pin)` lo guarda en `devices.active_profile_id`. Las políticas RLS usan `me()` e `is_admin()` a partir de ahí. El PIN se verifica en el servidor (bcrypt); 5 errores bloquean ese perfil 60 s. El administrador siempre tiene PIN.
-- **Registros**: solo se crean con `register_log`, que calcula los puntos (tarea × destacada del día × multiplicador del perfil) y guarda una copia del nombre, ícono y puntos. Cambiar el puntaje de una tarea no reescribe el historial.
+- **Registros**: solo se crean con `register_log` (o `register_approved`), que calcula los puntos ((base + Σ escala × Σ peso × cantidad^curva + extras de respuestas) × destacada del día × multiplicador del perfil, mínimo 1) y guarda una copia del nombre, emoji, puntos y cantidades. Cambiar el puntaje de una tarea no reescribe el historial.
 - **Deshacer**: el autor puede borrar su registro durante 5 minutos (regla en RLS). El admin puede editar o borrar cualquiera.
 - **Puntos totales vs disponibles**: el ranking usa la suma de registros; los canjes restan solo de los disponibles.
 - **Riesgo conocido**: quien abra la URL antes de que crees la casa podría crearla. Crea la casa apenas publiques. Para más adelante: CAPTCHA en Supabase para las sesiones anónimas.
