@@ -44,10 +44,25 @@ interface Draft {
 }
 
 /** Borradores guardados al salir a crear un pack (se recuperan una sola vez). */
-const stash = new Map<string, Draft>()
+// Caducan a los 10 minutos: si no se volvió al editor, abrir la tarea después
+// debe mostrar lo que hay en el servidor, no un borrador viejo.
+const stash = new Map<string, { draft: Draft; at: number }>()
+const STASH_MS = 10 * 60_000
+function takeStash(key: string) {
+  const s = stash.get(key)
+  stash.delete(key)
+  return s && Date.now() - s.at < STASH_MS ? s.draft : undefined
+}
 export function stashPendingPack(key: string, packId: string) {
-  const d = stash.get(key)
-  if (d) d.pendingPack = packId
+  const s = stash.get(key)
+  if (s) s.draft.pendingPack = packId
+}
+/** Escritorio: tarea que estaba abierta al salir a crear un pack (para reabrirla al volver). */
+let deskReturn: string | null = null
+export function takeDeskReturn() {
+  const k = deskReturn
+  deskReturn = null
+  return k && stash.has(k) ? k : null
 }
 
 const newOption = (label = ''): ChoiceOption => ({ id: crypto.randomUUID().replace(/-/g, '').slice(0, 12), label, points: 0 })
@@ -196,8 +211,7 @@ export function AdminTaskEditor() {
 export function TaskForm({ task, embedded = false, onDone }: { task?: Task; embedded?: boolean; onDone?: (id?: string) => void }) {
   useKeyboardInset()
   const stashKey = task?.id ?? 'nueva'
-  const [d, setD] = useState<Draft>(() => stash.get(stashKey) ?? fromTask(task))
-  useEffect(() => { stash.delete(stashKey) }, [stashKey])
+  const [d, setD] = useState<Draft>(() => takeStash(stashKey) ?? fromTask(task))
   const { data: packs } = usePacks()
   const { data: all } = useAdminList<Task>('tasks')
   const { data: house } = useHousehold()
@@ -269,7 +283,8 @@ export function TaskForm({ task, embedded = false, onDone }: { task?: Task; embe
   useShortcut('s', useCallback(() => { void saveRef.current() }, []), { mod: true, enabled: wide })
 
   const toPackCreation = () => {
-    stash.set(stashKey, d)
+    stash.set(stashKey, { draft: d, at: Date.now() })
+    if (embedded) deskReturn = stashKey
     go('/admin/packs/nuevo', { state: { returnTo: stashKey } })
   }
 
