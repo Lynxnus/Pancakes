@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
-import { useAdmin, useAdminList, useMe, useProfiles, useRewards, useZones } from '../../lib/data'
+import { useAdmin, useAdminList, useMe, usePacks, useProfiles, useRewards, useZones } from '../../lib/data'
 import { useSession } from '../../lib/session'
 import { haptic, useGo } from '../../lib/native'
 import { supabase } from '../../lib/supabase'
@@ -74,8 +74,10 @@ function AdminNav() {
   const { data: zones } = useZones()
   const { data: rewards } = useRewards()
   const { data: profiles } = useProfiles()
+  const { data: packs } = usePacks()
   const items: [string, string, number | undefined][] = [
     ['/admin/tareas', 'Tareas', tasks?.filter((t) => !t.archived).length],
+    ['/admin/packs', 'Packs', packs?.filter((p) => !p.archived).length],
     ['/admin/zonas', 'Zonas', zones?.length],
     ['/admin/premios', 'Premios y canjes', rewards?.length],
     ['/admin/perfiles', 'Perfiles', profiles?.length],

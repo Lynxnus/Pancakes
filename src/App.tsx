@@ -24,6 +24,7 @@ const adm = <K extends string>(file: () => Promise<Record<K, React.ComponentType
 const tareas = () => import('./screens/admin/Tareas')
 const catalogos = () => import('./screens/admin/Catalogos')
 const personas = () => import('./screens/admin/Personas')
+const packsFile = () => import('./screens/admin/Packs')
 const RequireAdmin = adm(() => import('./screens/admin/common'), 'RequireAdmin')
 const AdminHome = adm(tareas, 'AdminHome')
 const AdminTasks = adm(tareas, 'AdminTasks')
@@ -36,6 +37,9 @@ const AdminProfiles = adm(personas, 'AdminProfiles')
 const AdminProfileEditor = adm(personas, 'AdminProfileEditor')
 const AdminLogs = adm(personas, 'AdminLogs')
 const AdminDevices = adm(personas, 'AdminDevices')
+const AdminPacks = adm(packsFile, 'AdminPacks')
+const AdminPackEditor = adm(packsFile, 'AdminPackEditor')
+const AdminCalibrate = adm(packsFile, 'AdminCalibrate')
 
 function Root() {
   return (<><Suspense fallback={<Splash />}><Outlet /></Suspense><UpdatePrompt /><OfflineBadge /></>)
@@ -91,6 +95,9 @@ export const router = createBrowserRouter([
               { index: true, element: <AdminHome /> },
               { path: 'tareas', element: <AdminTasks /> },
               { path: 'tareas/:id', element: <AdminTaskEditor /> },
+              { path: 'packs', element: <AdminPacks /> },
+              { path: 'packs/:id', element: <AdminPackEditor /> },
+              { path: 'packs/:id/calibrar', element: <AdminCalibrate /> },
               { path: 'zonas', element: <AdminZones /> },
               { path: 'premios', element: <AdminRewards /> },
               { path: 'destacada', element: <AdminFeatured /> },

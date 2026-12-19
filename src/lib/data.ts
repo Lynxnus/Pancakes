@@ -6,7 +6,7 @@ import { useSession } from './session'
 import { onResume } from './native'
 import { addDays, monthStart, todayIn, weekStart } from './dates'
 import type {
-  Badge, FeedLog, Household, LeaderRow, Log, PointsRow, Profile, Reaction, ReactionKind, Redemption, Reward, StreakRow, Task, Zone,
+  Badge, FeedLog, Household, LeaderRow, Log, Pack, PointsRow, Profile, Reaction, ReactionKind, Redemption, Reward, StreakRow, Task, Zone,
 } from './types'
 
 async function q<T>(p: PromiseLike<{ data: unknown; error: unknown }>): Promise<T> {
@@ -94,9 +94,27 @@ export function useTasks() {
   return useQuery({
     queryKey: ['tasks'], enabled: useJoined(),
     queryFn: async () => {
-      const rows = await q<Task[]>(supabase.from('tasks').select('*, task_fields(*)').eq('archived', false).order('sort_order').order('created_at'))
-      return rows.map((t) => ({ ...t, task_fields: [...t.task_fields].sort((a, b) => a.sort_order - b.sort_order) }))
+      const rows = await q<Task[]>(supabase.from('tasks').select('*, task_fields(*), task_packs(*)').eq('archived', false).order('sort_order').order('created_at'))
+      return rows.map(sortTask)
     },
+  })
+}
+
+const sortTask = (t: Task): Task => ({
+  ...t,
+  task_fields: [...t.task_fields].sort((a, b) => a.sort_order - b.sort_order),
+  task_packs: [...(t.task_packs ?? [])].sort((a, b) => a.sort_order - b.sort_order),
+})
+
+const sortPack = (p: Pack): Pack => ({
+  ...p, items: [...p.items].sort((a, b) => Number(b.standard) - Number(a.standard) || a.sort_order - b.sort_order || (a.id < b.id ? -1 : 1)),
+})
+
+/** v1.9: packs de cantidades con sus ítems (incluye archivados: la administración los restaura). */
+export function usePacks() {
+  return useQuery({
+    queryKey: ['packs'], enabled: useJoined(),
+    queryFn: async () => (await q<Pack[]>(supabase.from('packs').select('*, items:pack_items(*)').order('sort_order').order('created_at'))).map(sortPack),
   })
 }
 
@@ -167,7 +185,7 @@ export function useFeed() {
 
 interface Snapshot {
   household: Household; active_profile_id: string | null
-  profiles: Profile[]; tasks: Task[]; zones: Zone[]; rewards?: Reward[]
+  profiles: Profile[]; tasks: Task[]; zones: Zone[]; rewards?: Reward[]; packs?: Pack[]
   week: LeaderRow[]; month: LeaderRow[]; points: PointsRow[]; streaks: StreakRow[]
   house_points: number; feed: FeedLog[]; my_stats: MyStats | null
 }
@@ -184,6 +202,7 @@ export async function loadSnapshot(qc: QueryClient, profileId: string | null) {
   set(['household'], s.household)
   set(['profiles'], num(s.profiles, ['points_multiplier']))
   set(['tasks'], s.tasks)
+  if (s.packs) set(['packs'], s.packs)   // antes de la migración v1.9 no viene
   set(['zones'], s.zones)
   if (s.rewards) set(['rewards'], s.rewards)   // antes de la migración v1.4 no viene
   set(periodKey('week', today), num(s.week, ['points', 'logs']))
@@ -267,6 +286,7 @@ function refreshStreaksSoon(qc: QueryClient) {
 export interface RegisterVars {
   taskId: string
   answers: Record<string, string | boolean>
+  quantities: Record<string, number>
   note: string | null
   /** Lo que se espera del servidor, para mostrarlo antes de que responda. */
   preview: { points: number; taskName: string; taskIcon: string; zoneId: string | null; featured: boolean; today: string }
@@ -278,14 +298,14 @@ export function useRegister() {
   return useMutation({
     mutationFn: async (v: RegisterVars) => {
       await ready()   // si se acaba de cambiar de perfil, esperar a que el servidor lo tenga
-      return q<Log>(supabase.rpc('register_log', { p_task: v.taskId, p_answers: v.answers, p_note: v.note }))
+      return q<Log>(supabase.rpc('register_log', { p_task: v.taskId, p_answers: v.answers, p_note: v.note, p_quantities: v.quantities }))
     },
     onMutate: (v) => {
       registering++
       const temp: FeedLog = {
         id: 'temp-' + crypto.randomUUID(), profile_id: profileId!, task_id: v.taskId, task_name: v.preview.taskName,
         task_icon: v.preview.taskIcon, base_points: v.preview.points, multiplier: 1, points: v.preview.points,
-        featured: v.preview.featured, zone_id: v.preview.zoneId, answers: v.answers, note: v.note,
+        featured: v.preview.featured, zone_id: v.preview.zoneId, answers: v.answers, quantities: v.quantities, note: v.note,
         logged_on: v.preview.today, created_at: new Date().toISOString(), reactions: [],
       }
       applyLog(qc, temp, 1, profileId)
@@ -320,7 +340,7 @@ export function useRegisterApproved() {
   return useMutation({
     mutationFn: async (v: Omit<RegisterVars, 'preview'> & { pin: string }) => {
       await ready()
-      return q<ApprovalResult>(supabase.rpc('register_approved', { p_task: v.taskId, p_answers: v.answers, p_note: v.note, p_pin: v.pin }))
+      return q<ApprovalResult>(supabase.rpc('register_approved', { p_task: v.taskId, p_answers: v.answers, p_note: v.note, p_pin: v.pin, p_quantities: v.quantities }))
     },
     onMutate: () => { registering++ },
     onSettled: () => { registering-- },
@@ -388,6 +408,9 @@ const INVALIDATE: Record<string, string[]> = {
   profiles: ['profiles', 'leaderboard', 'points', 'streaks', 'admin'],
   tasks: ['tasks', 'summary', 'admin'],
   task_fields: ['tasks', 'admin'],
+  task_packs: ['tasks', 'admin'],
+  packs: ['packs', 'admin'],
+  pack_items: ['packs', 'admin'],
   zones: ['zones', 'stats', 'admin', 'badges'],
   rewards: ['rewards', 'admin'],
   household: ['household'],
@@ -618,10 +641,10 @@ export function useAdminList<T>(table: AdminTable) {
   return useQuery({
     queryKey: ['admin', table], enabled: useJoined() && me?.role === 'admin', refetchOnMount: true, staleTime: 30_000,
     queryFn: async () => {
-      const rows = await q<(T & { sort_order: number })[]>(supabase.from(table).select(table === 'tasks' ? '*, task_fields(*)' : '*')
+      const rows = await q<(T & { sort_order: number })[]>(supabase.from(table).select(table === 'tasks' ? '*, task_fields(*), task_packs(*)' : '*')
         .order('sort_order').order(table === 'rewards' ? 'cost' : 'name'))
       if (table === 'profiles') return num(rows as unknown as Profile[], ['points_multiplier']) as unknown as T[]
-      if (table === 'tasks') return (rows as unknown as Task[]).map((t) => ({ ...t, task_fields: [...t.task_fields].sort((a, b) => a.sort_order - b.sort_order) })) as unknown as T[]
+      if (table === 'tasks') return (rows as unknown as Task[]).map(sortTask) as unknown as T[]
       return rows as T[]
     },
   })

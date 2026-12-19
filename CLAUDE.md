@@ -1,4 +1,4 @@
-# CLAUDE.md — Pancakes (CLD Pancakes v1.8)
+# CLAUDE.md — Pancakes (CLD Pancakes v1.9)
 
 Contexto para continuar el desarrollo. Escrito al traspasar el proyecto desde un chat de Claude.
 Leer completo antes del primer cambio. Detalles de puesta en marcha en `README.md`; plan de rendimiento en `docs/RENDIMIENTO.md`.
@@ -20,8 +20,8 @@ Plataforma familiar para registrar las tareas del hogar de **una sola casa** con
 - Escribe en español (Chile). **Toda la interfaz y toda la comunicación en español.** Sin emojis, sin formato excesivo.
 - Quiere franqueza: señalar errores y alternativas reales, no complacencia (tampoco inventar problemas).
 - Trabaja en **Windows**; la app se usa en **iPhone con Safari**, principalmente instalada en la pantalla de inicio. Varias personas pueden compartir un teléfono.
-- Convención de nombres para carpetas/archivos principales que se entregan: `CLD [Proyecto] v[X].[Y]` (p. ej. `CLD Pancakes v1.8`). No aplica a archivos internos.
-- Versión actual: **1.8.0** (`package.json`). Subir la versión en cada entrega (no borra la caché del teléfono; eso lo controla `CACHE_VERSION`).
+- Convención de nombres para carpetas/archivos principales que se entregan: `CLD [Proyecto] v[X].[Y]` (p. ej. `CLD Pancakes v1.9`). No aplica a archivos internos.
+- Versión actual: **1.9.0** (`package.json`). Subir la versión en cada entrega (no borra la caché del teléfono; eso lo controla `CACHE_VERSION`).
 
 ## Despliegue y entorno (no cambiar sin preguntar)
 
@@ -52,6 +52,7 @@ supabase/migrations/
   20261212000000_perfil_confiable.sql  v1.7: device_trust (PIN una vez por teléfono), enter_profile devuelve 'need_pin', forget_profile_here, trigger que revoca al cambiar PIN
   20261211000000_aprobacion.sql    v1.6: approval_required, logs.approved_by, register_approved (PIN ajeno, 5 fallos = 60 s por teléfono), insert_log_core privado
   20261210000000_perfiles_factores.sql  v1.5: cualquier teléfono crea miembros (x1); preguntas 'choice' con puntos y yes_points; register_log suma esos extras
+  20261214000000_cantidades.sql    v1.9: packs, pack_items, task_packs, logs.quantities, pack_effort, insert_log_core/register_log/register_approved con cantidades, save_pack, save_task con packs y emoji, íconos antiguos -> emoji, packs en home_snapshot
 tests/sql/                         pruebas de BD contra Postgres local (ver "Verificación")
 src/lib/
   supabase.ts   cliente y errMsg()
@@ -59,10 +60,14 @@ src/lib/
   data.ts       TODAS las consultas, mutaciones, snapshot y tiempo real
   native.ts     navegación con transiciones, háptica, teclado, scroll, onResume, store
   dates.ts      fechas 'YYYY-MM-DD' en zona horaria de la casa
-  points.ts colors.ts csv.ts types.ts
-src/components/ AppShell (pestañas + barra deshacer), Sheet, ProfileSheets (selector de perfil + ajustes), PinPad, PinFlow (PIN nuevo x2, con verificación del actual), Kit (useFlash, ConfirmSheet, Stepper, MoveButtons, Archived), TopBar, Icon, Mascot, Avatar, LogRow, Status
+  points.ts     fórmula de puntos (réplica exacta del servidor: breakdown, predictPoints, pointsRange)
+  packs.ts      textos y utilidades de packs (plural, qtyText, curvas, scaleOf, ejemplos)
+  calibrate.ts  calibración por comparación (sondas por bisección + mínimos cuadrados)
+  emoji.ts      diccionario de palabras clave -> emoji, sugerencias, toEmoji (nombres antiguos)
+  colors.ts csv.ts types.ts
+src/components/ AppShell (pestañas + barra deshacer), Sheet, ProfileSheets (selector de perfil + ajustes), PinPad, PinFlow (PIN nuevo x2, con verificación del actual), Kit (useFlash, ConfirmSheet, Stepper, MoveButtons, Archived), TopBar, Icon (TaskTile con emoji, UiTile con ícono dibujado), EmojiPicker, Keypad (teclado de puntos), Qty (contador y slider), Mascot, Avatar, LogRow, Status
 src/screens/    Start (decide pantalla + "¿Quién eres?"), Setup, Join, Pin, Ranking, Casa, Mapa (4 vistas), Register (+TaskDetail), Celebrate, Resumen, Perfil (Perfil, Premios, Insignias)
-src/screens/admin/ common (RequireAdmin con PIN por sesión, AdminScreen, useSortable), Tareas (panel, lista, editor), Catalogos (zonas, premios y canjes, destacada), Personas (perfiles, registros, teléfonos). Carga diferida.
+src/screens/admin/ common (RequireAdmin con PIN por sesión, AdminScreen, useSortable), Tareas (panel, lista), Editor (editor de tareas por pasos y subpantallas), Packs (packs, ítems, impacto, calibración), Catalogos (zonas, premios y canjes, destacada), Personas (perfiles, registros, teléfonos). Carga diferida.
 ```
 
 ## Modelo de acceso y seguridad (BD)
@@ -71,7 +76,7 @@ src/screens/admin/ common (RequireAdmin con PIN por sesión, AdminScreen, useSor
 2. Se vincula a la casa con un **código de 8 caracteres** (`join_household`, hash bcrypt, 0,6 s por intento) o crea la casa la primera vez (`setup_household`, que también siembra zonas, tareas y premios de ejemplo).
 3. La persona elige perfil: `enter_profile(perfil, pin)` guarda `devices.active_profile_id`. Desde v1.7 el PIN se pide una vez por teléfono (`device_trust`); sin PIN ni confianza devuelve `need_pin` sin contar fallo; cambiar el PIN revoca la confianza de los otros teléfonos. PIN de 4 dígitos con bcrypt en `profile_secret` (tabla sin políticas = ilegible por la API); 5 fallos bloquean 60 s. El admin siempre tiene PIN.
 4. Funciones de acceso (SECURITY DEFINER): `is_device()`, `me()`, `is_admin()`, `house_today()`. **En políticas siempre envueltas: `(select is_device())`**, así Postgres las evalúa una vez por consulta (initplan), no por fila.
-5. Escrituras sensibles solo por RPC: `register_log` (calcula puntos = tarea × destacada del día × multiplicador del perfil y guarda copia de nombre/ícono/puntos), `redeem_reward`, `set_profile_pin`, `regenerate_join_code`. INSERT directo a `logs`, `redemptions`, `devices` está revocado.
+5. Escrituras sensibles solo por RPC: `register_log` (calcula puntos = (base + Σ escala × esfuerzo del pack + extras) × destacada del día × multiplicador del perfil y guarda copia de nombre/emoji/puntos/cantidades), `redeem_reward`, `set_profile_pin`, `regenerate_join_code`. INSERT directo a `logs`, `redemptions`, `devices` está revocado.
 6. Deshacer: el autor puede borrar su registro durante 5 minutos (política `logs_undo`). El admin edita (puntos, zona) o borra cualquier registro desde Administración > Registros.
 7. Reacciones: solo a registros de otra persona.
 8. `profile_totals` (total, logs, spent) se mantiene por triggers en `logs` y `redemptions`; ranking total, puntos disponibles y mascota lo leen sin recorrer `logs`.
@@ -121,6 +126,17 @@ Lienzo de diseño con todas las pantallas (incluidas las de fases 3 y 4): https:
 | 2 | Mapa de calor, estadísticas persona/tarea/zona, historial, CSV, resumen semanal | Hecha (v1.3) |
 | 3 | Mi perfil, premios y canje, insignias | Hecha (v1.4) |
 | 4 | Panel de administración | Hecha (v1.4) |
+
+**Decisiones v1.9 (cantidades, packs, emojis)**
+- Diseño en el lienzo https://claude.ai/artifact/D6jTvbFtCq5SJDnFDmFv9y (páginas "Editor de tareas" y "v1.9 Cantidades, packs y emojis").
+- Fórmula (insert_log_core, replicada en `predictPoints`): valor = base + Σ_packs escala × Σ(peso × cantidad^curva) + extras de Sí/No y opciones (no escalados); mínimo 1; luego × destacada × multiplicador y se redondea. Todo en float8; el cliente redondea como Postgres (`pgRound`, 15 cifras). Orden de suma fijo: `standard desc, sort_order, id`. Cantidades: enteros recortados a 0..máximo; solo cuentan ítems vigentes y no excluidos.
+- Tarea "simple" o "por cantidades" se deriva de si tiene `task_packs` (no hay bandera). Con packs la base puede ser 0; todo en 0 sin base ni extras -> "Indica al menos una cantidad".
+- Pesos y curvas son del pack; la tarea puede ajustar el peso de un ítem (`item_weights`) y excluir ítems (`excluded_items`). Escala por tarea: con ancla (ejemplo + puntos) la calcula el servidor y `refresh_anchored_scales` la recalcula al cambiar el pack (el ejemplo conserva sus puntos); o un número fijo.
+- Calibración en el cliente (`calibrate.ts`): sondas de ítem contra estándar (dos niveles) y "N de una vez vs 2 × m" para la curva, por bisección con cantidades enteras; ajuste conjunto de ln w y c por mínimos cuadrados con atracción débil a los valores actuales; residuo > ln 1,5 = contradicción. Aplicar = `save_pack` con `calibrated`.
+- Emojis solo en tareas (premios y zonas sin cambios). Logs antiguos conservan el nombre del ícono; `toEmoji` lo traduce al mostrar. `CACHE_VERSION` no se subió: el cliente tolera cachés sin `task_packs` ni `packs`.
+- Editor de tareas: resumen + subpantallas con `?vista=` (en escritorio, pila local dentro del panel). Al crear un pack desde el editor, el borrador se guarda en memoria (`stash`) y el pack nuevo se agrega solo al volver.
+- Tarea rápida desde Registrar solo para admin (sin pedir el PIN de administración: el perfil ya está desbloqueado en ese teléfono; el servidor igual valida `is_admin()`).
+- Aviso de actualización: al aceptar se fuerza la recarga si `controllerchange` no llega (iOS instalado) y, si el aviso reaparece dentro de 2 minutos, se aplica solo una vez. Sin verificar en un iPhone real.
 
 **Decisiones v1.8 (administración en escritorio)**
 - Diseño en el lienzo https://claude.ai/artifact/A2uCMCKGAKzqWznXobEvGW. `useWide()` (≥1024 px) en `admin/common.tsx`: `AdminScreen` dibuja barra lateral + contenido ancho; en el teléfono todo sigue igual.

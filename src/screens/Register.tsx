@@ -1,9 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
-import { useHousehold, useMe, useMyStats, useProfiles, useRegister, useRegisterApproved, useStreaks, useTasks, useToday, useZones } from '../lib/data'
-import { predictPoints, signed } from '../lib/points'
+import { useQueryClient } from '@tanstack/react-query'
+import { loadSnapshot, useHousehold, useMe, useMyStats, usePacks, useProfiles, useRegister, useRegisterApproved, useStreaks, useTasks, useToday, useZones } from '../lib/data'
+import { clampQty, dec, effort, predictPoints, signed, taskItems, type Quantities } from '../lib/points'
 import { haptic, useEnterClass, useGo, useKeyboardInset } from '../lib/native'
-import type { Log, Task } from '../lib/types'
+import { useSession } from '../lib/session'
+import { errMsg, supabase } from '../lib/supabase'
+import type { Log, Pack, Task } from '../lib/types'
+import { QtyRow } from '../components/Qty'
+import { EmojiField } from '../components/EmojiPicker'
+import { toEmoji } from '../lib/emoji'
 import { TopBar } from '../components/TopBar'
 import { Icon, TaskTile } from '../components/Icon'
 import { Splash } from './Start'
@@ -16,8 +22,11 @@ import { Sheet, useSheet } from '../components/Sheet'
 export const inflight = new Map<string, Promise<Log>>()
 
 // Respuestas en curso por tarea: sobreviven al ir y volver de la pantalla de aprobación.
-interface Draft { answers: Record<string, string | boolean>; note: string }
+interface Draft { answers: Record<string, string | boolean>; note: string; quantities: Quantities }
 const drafts = new Map<string, Draft>()
+
+/** Tarea compleja: su puntaje depende de cantidades (usa packs). */
+const byQty = (t: Task) => (t.task_packs ?? []).length > 0
 
 /** Tareas ordenadas por cuántas veces las registró esta persona (últimos 90 días). */
 function useSortedTasks() {
@@ -37,6 +46,10 @@ export function Register() {
   const { today } = useToday()
   const go = useGo()
   const enter = useEnterClass('registrar')
+  const { data: packs } = usePacks()
+  const quick = useSheet('tarea-rapida')
+  const listRef = useRef<HTMLDivElement>(null)
+  const isAdmin = me?.role === 'admin'
 
   if (!tasks) return <Splash />
   const featured = house?.featured_on === today ? tasks.find((t) => t.id === house.featured_task_id) : undefined
@@ -47,6 +60,16 @@ export function Register() {
   return (
     <main className={`screen ui ${enter}`} style={{ paddingBottom: 'calc(var(--sab) + 32px)' }}>
       <TopBar title="¿Qué hiciste?" right={<MeButton size={42} />} />
+      {isAdmin && (
+        <div className="grid2" style={{ marginTop: 16 }}>
+          <button type="button" className="btn blue plain" style={{ whiteSpace: 'nowrap' }} onClick={() => { haptic(); quick.show() }}>
+            <Icon name="plus" size={20} stroke={3} /> Nueva tarea
+          </button>
+          <button type="button" className="btn white plain" onClick={() => { haptic(); listRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}>
+            Registrar
+          </button>
+        </div>
+      )}
       {featured && (
         <div className="card gold row gap-12 rise-in" style={{ padding: '10px 14px', marginTop: 16 }}>
           <Icon name="star" size={28} color="var(--acc-ink)" fill="var(--acc)" stroke={2.2} />
@@ -56,16 +79,17 @@ export function Register() {
           </div>
         </div>
       )}
+      <div ref={listRef} style={{ scrollMarginTop: 'calc(var(--sat) + 12px)' }} />
       {top.length > 0 && <>
         <h2 className="t-label" style={{ padding: '18px 0 10px' }}>Tus favoritas</h2>
         <div className="grid2">
           {top.map((t, i) => {
-            const p = predictPoints(t, me, house, today)
+            const p = predictPoints(t, me, house, today, undefined, undefined, packs)
             return (
               <button key={t.id} type="button" className="card tap stack gap-10 rise-in" style={{ padding: 14, ['--i' as string]: i }} onClick={() => open(t)}>
                 <TaskTile icon={t.icon} seed={t.id} />
                 <span className="t-sm" style={{ minHeight: 42 }}>{t.name}</span>
-                <span className={`pill${p.featured ? ' green' : ''} num`} style={{ alignSelf: 'flex-start' }}>+{p.points} pts</span>
+                <span className={`pill${p.featured ? ' green' : ''} num`} style={{ alignSelf: 'flex-start' }}>{byQty(t) ? 'según cantidad' : `+${p.points} pts`}</span>
               </button>
             )
           })}
@@ -75,18 +99,20 @@ export function Register() {
         <h2 className="t-label" style={{ padding: '18px 0 10px' }}>{top.length ? 'Todas las tareas' : 'Tareas'}</h2>
         <div className="stack gap-10">
           {rest.map((t, i) => {
-            const p = predictPoints(t, me, house, today)
+            const p = predictPoints(t, me, house, today, undefined, undefined, packs)
             return (
               <button key={t.id} type="button" className="card tap row gap-12 rise-in" style={{ padding: '8px 14px', ['--i' as string]: i + 4 }} onClick={() => open(t)}>
                 <TaskTile icon={t.icon} seed={t.id} size={44} radius={14} />
                 <span className="t-sm grow">{t.name}</span>
-                <span className={`pill${p.featured ? ' green' : ''} num`} style={{ fontSize: 16 }}>+{p.points}</span>
+                <span className={`pill${p.featured ? ' green' : ''} num`} style={{ fontSize: byQty(t) ? 14 : 16 }}>{byQty(t) ? 'según cantidad' : `+${p.points}`}</span>
               </button>
             )
           })}
         </div>
       </>}
-      {tasks.length === 0 && <p className="t-body mute" style={{ paddingTop: 24 }}>Todavía no hay tareas. Quien administra la casa puede crearlas.</p>}
+      {tasks.length === 0 && <p className="t-body mute" style={{ paddingTop: 24 }}>
+        {isAdmin ? 'Todavía no hay tareas. Crea la primera con "Nueva tarea".' : 'Todavía no hay tareas. Quien administra la casa puede crearlas.'}</p>}
+      {isAdmin && <QuickTask open={quick.open} onClose={quick.hide} />}
     </main>
   )
 }
@@ -103,6 +129,7 @@ export function TaskDetail() {
   const { today } = useToday()
   const register = useRegister()
   const go = useGo()
+  const { data: packs } = usePacks()
   const task = tasks?.find((t) => t.id === id)
 
   // Última respuesta de esta persona en cada campo = valor por defecto
@@ -121,6 +148,7 @@ export function TaskDetail() {
 
   const [answers, setAnswers] = useState<Record<string, string | boolean> | null>(() => id ? drafts.get(id)?.answers ?? null : null)
   const [note, setNote] = useState(() => id ? drafts.get(id)?.note ?? '' : '')
+  const [qty, setQty] = useState<Quantities>(() => id ? drafts.get(id)?.quantities ?? {} : {})
   const values = answers ?? defaults
 
   if (tasks && !task) return <Navigate to="/registrar" replace />
@@ -128,23 +156,27 @@ export function TaskDetail() {
 
   const fields = task.task_fields
   const missing = fields.some((f) => f.kind !== 'note' && values[f.id] === undefined)
-  const p = predictPoints(task, me, house, today, values)
+  const p = predictPoints(task, me, house, today, values, qty, packs)
   const set = (fid: string, v: string | boolean) => { haptic(); setAnswers({ ...values, [fid]: v }) }
+  const groups = qtyGroups(task, packs, qty)
+  const empty = p.breakdown.empty
+  // Solo se envían cantidades mayores que 0 de ítems que la tarea cuenta
+  const sentQty = cleanQty(groups, qty)
 
   const needsApproval = !!house?.approval_required
 
   const submit = () => {
-    if (missing) return
+    if (missing || empty) return
     haptic()
     if (needsApproval) {
-      drafts.set(task.id, { answers: values, note })
+      drafts.set(task.id, { answers: values, note, quantities: sentQty })
       go(`/registrar/${task.id}/aprobar`)
       return
     }
     const key = crypto.randomUUID()
     const zoneField = fields.find((f) => f.kind === 'zone')
     const promise = register.mutateAsync({
-      taskId: task.id, answers: values, note: note.trim() || null,
+      taskId: task.id, answers: values, quantities: sentQty, note: note.trim() || null,
       preview: { points: p.points, taskName: task.name, taskIcon: task.icon, featured: p.featured, today,
         zoneId: zoneField ? (values[zoneField.id] as string) ?? null : null },
     })
@@ -167,10 +199,25 @@ export function TaskDetail() {
         <div className="stack gap-8">
           <h1 className="t-lg" style={{ fontSize: 30 }}>{task.name}</h1>
           <span className="pill green num" style={{ alignSelf: 'flex-start', fontSize: 18, padding: '4px 14px' }}>
-            +{p.points} puntos{p.featured ? ` · x${Number(house!.featured_multiplier)}` : ''}
+            {empty ? 'Según cantidad' : `+${p.points} puntos`}{p.featured ? ` · x${Number(house!.featured_multiplier)}` : ''}
           </span>
         </div>
       </div>
+
+      {groups.map((g) => (
+        <section key={g.pack.id} style={{ paddingTop: 24 }}>
+          <div className="row gap-8" style={{ marginBottom: 10 }}>
+            <h2 className="t-md grow"><span className="emoji">{g.pack.icon}</span> {g.pack.name}</h2>
+            {g.points > 0 && <span className="t-cap num">≈ {dec(g.points, 1)} pts</span>}
+          </div>
+          <div className="card" style={{ padding: 0 }}>
+            {g.items.map((it) => (
+              <QtyRow key={it.id} name={it.name} label={it.label} max={it.max_qty} control={it.control}
+                value={clampQty(qty[it.id], it)} onChange={(v) => setQty((o) => ({ ...o, [it.id]: v }))} />
+            ))}
+          </div>
+        </section>
+      ))}
 
       {fields.map((f) => (
         <section key={f.id} style={{ paddingTop: 24 }}>
@@ -214,8 +261,8 @@ export function TaskDetail() {
       ))}
 
       <div className="cta-dock">
-        <button type="button" className="btn block lg num" disabled={missing} onClick={submit}>
-          {missing ? 'Responde para seguir' : needsApproval ? 'Solicitar aprobación' : `Registrar +${p.points}`}
+        <button type="button" className="btn block lg num" disabled={missing || empty} onClick={submit}>
+          {missing ? 'Responde para seguir' : empty ? 'Indica al menos una cantidad' : needsApproval ? 'Solicitar aprobación' : `Registrar +${p.points}`}
         </button>
       </div>
     </main>
@@ -239,6 +286,7 @@ export function Approve() {
   const { today } = useToday()
   const approve = useRegisterApproved()
   const go = useGo()
+  const { data: packs } = usePacks()
   const pinSheet = useSheet('aprobar')
   const task = tasks?.find((t) => t.id === id)
   const draft = id ? drafts.get(id) : undefined
@@ -248,7 +296,8 @@ export function Approve() {
   // Si el admin la desactivó mientras tanto, se vuelve al registro normal
   if (house && !house.approval_required) return <Navigate to={`/registrar/${task.id}`} replace />
 
-  const p = predictPoints(task, me, house, today, draft.answers)
+  const p = predictPoints(task, me, house, today, draft.answers, draft.quantities, packs)
+  const qtyRows = qtyGroups(task, packs).flatMap((g) => g.items).filter((it) => (draft.quantities[it.id] ?? 0) > 0)
   const approvers = profiles?.filter((x) => x.id !== me?.id && x.has_pin).length ?? 0
 
   const answerText = (fid: string, kind: string) => {
@@ -260,7 +309,7 @@ export function Approve() {
   }
 
   const check = async (pin: string) => {
-    const r = await approve.mutateAsync({ taskId: task.id, answers: draft.answers, note: draft.note.trim() || null, pin })
+    const r = await approve.mutateAsync({ taskId: task.id, answers: draft.answers, quantities: draft.quantities, note: draft.note.trim() || null, pin })
     if (r.status !== 'ok') return r.status
     drafts.delete(task.id)
     const key = crypto.randomUUID()
@@ -301,6 +350,12 @@ export function Approve() {
             <span className="t-md" style={{ textAlign: 'right' }}>{answerText(f.id, f.kind)}</span>
           </div>
         ))}
+        {qtyRows.map((it) => (
+          <div key={it.id} className="row gap-12" style={{ borderTop: '2px solid var(--line-soft)', paddingTop: 10 }}>
+            <span className="t-body mute grow">{it.name}</span>
+            <span className="t-md num">{draft.quantities[it.id]}</span>
+          </div>
+        ))}
         {draft.note.trim() && (
           <div className="stack" style={{ gap: 4, borderTop: '2px solid var(--line-soft)', paddingTop: 10 }}>
             <span className="t-body mute">Nota</span>
@@ -327,5 +382,106 @@ export function Approve() {
         </div>
       </Sheet>
     </main>
+  )
+}
+
+// ---------------------------------------------------------------------
+// Cantidades (v1.9): ítems de cada pack que cuenta la tarea.
+// ---------------------------------------------------------------------
+
+type Group = { pack: Pack; items: ReturnType<typeof taskItems>; points: number }
+
+/** Grupos por pack con los puntos (antes de multiplicadores) que aporta cada uno según `q`. */
+function qtyGroups(task: Task, packs: Pack[] | undefined, q: Quantities = {}): Group[] {
+  const out: Group[] = []
+  for (const tp of task.task_packs ?? []) {
+    const pack = packs?.find((p) => p.id === tp.pack_id)
+    const items = taskItems(tp, pack)
+    if (!pack || !items.length) continue
+    out.push({ pack, items, points: Number(tp.scale) * effort(items, q) })
+  }
+  return out
+}
+
+function cleanQty(groups: Group[], q: Quantities): Quantities {
+  const out: Quantities = {}
+  for (const g of groups) for (const it of g.items) {
+    const n = clampQty(q[it.id], it)
+    if (n > 0) out[it.id] = n
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------
+// Tarea rápida (solo admin): nombre, emoji sugerido y esfuerzo.
+// ---------------------------------------------------------------------
+
+const EFFORTS = [
+  { label: 'Rápida', points: 5 },
+  { label: 'Normal', points: 10 },
+  { label: 'Larga', points: 20 },
+  { label: 'Pesada', points: 40 },
+]
+
+function QuickTask({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const qc = useQueryClient()
+  const { profileId, ready } = useSession()
+  const go = useGo()
+  const [name, setName] = useState('')
+  const [icon, setIcon] = useState('🧹')
+  const [manual, setManual] = useState(false)
+  const [points, setPoints] = useState(10)
+  const [busy, setBusy] = useState<'create' | 'register' | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const onIcon = useCallback((e: string, m: boolean) => { setIcon(e); setManual(m) }, [])
+  const valid = name.trim().length > 0
+
+  const reset = () => { setName(''); setIcon('🧹'); setManual(false); setPoints(10); setErr(null) }
+  const save = async (then: 'create' | 'register') => {
+    if (!valid || busy) return
+    haptic(); setBusy(then); setErr(null)
+    try {
+      await ready()
+      const { data, error } = await supabase.rpc('save_task', { p_task: null, p_name: name.trim(), p_icon: icon, p_points: points, p_fields: [] })
+      if (error) throw error
+      await loadSnapshot(qc, profileId).catch(() => qc.invalidateQueries({ queryKey: ['tasks'] }))
+      qc.invalidateQueries({ queryKey: ['admin'] })
+      reset(); onClose()
+      if (then === 'register') setTimeout(() => go(`/registrar/${data as string}`), 0)
+    } catch (e) { setErr(errMsg(e)) } finally { setBusy(null) }
+  }
+
+  return (
+    <Sheet open={open} onClose={onClose} label="Nueva tarea">
+      <div className="stack gap-16">
+        <h2 className="t-lg">Nueva tarea</h2>
+        <label className="stack gap-8">
+          <span className="t-label">Nombre</span>
+          <input className="input" value={name} maxLength={40} placeholder="Ej.: Lavar los platos" autoComplete="off"
+            enterKeyHint="done" onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} />
+        </label>
+        <EmojiField name={name} value={icon} manual={manual} onChange={onIcon} size={64} />
+        <div className="stack gap-8">
+          <span className="t-label">Esfuerzo</span>
+          <div className="grid2" role="group" aria-label="Esfuerzo">
+            {EFFORTS.map((e) => (
+              <button key={e.points} type="button" className="chip" aria-pressed={points === e.points}
+                style={{ justifyContent: 'space-between' }} onClick={() => { haptic(); setPoints(e.points) }}>
+                <span>{e.label}</span><span className="num">{e.points} pts</span>
+              </button>
+            ))}
+          </div>
+          <p className="t-cap">Se crea simple, sin preguntas. Puedes completarla después en Administración.</p>
+        </div>
+        {err && <p className="t-body" role="alert" style={{ color: 'var(--red)' }}>{err}</p>}
+        <button type="button" className="btn block" disabled={!valid || !!busy} onClick={() => save('register')}>
+          {busy === 'register' ? 'Creando…' : <><span className="emoji">{toEmoji(icon)}</span> Crear y registrar</>}
+        </button>
+        <button type="button" className="btn white block" disabled={!valid || !!busy} onClick={() => save('create')}>
+          {busy === 'create' ? 'Creando…' : 'Solo crear'}
+        </button>
+      </div>
+    </Sheet>
   )
 }

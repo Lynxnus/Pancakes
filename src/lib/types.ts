@@ -31,6 +31,22 @@ export interface Task {
   sort_order: number
   archived: boolean
   task_fields: TaskField[]
+  /** v1.9: packs de cantidades que usa la tarea. Falta en cachés anteriores. */
+  task_packs?: TaskPack[]
+}
+
+/** v1.9: ítem que se cuenta al registrar. El estándar vale 1x; el peso es una proporción de esfuerzo. */
+export interface PackItem {
+  id: string; pack_id: string; name: string; label: string; standard: boolean
+  weight: number; curve: number; max_qty: number; control: 'stepper' | 'slider'
+  calibrated: boolean; sort_order: number; archived: boolean
+}
+export interface Pack { id: string; name: string; icon: string; sort_order: number; archived: boolean; items: PackItem[] }
+/** Uso de un pack en una tarea: su escala (puntos por unidad de esfuerzo), ancla y ajustes propios. */
+export interface TaskPack {
+  task_id: string; pack_id: string; scale: number
+  anchor: Record<string, number> | null; anchor_points: number | null
+  item_weights: Record<string, number>; excluded_items: string[]; sort_order: number
 }
 
 export interface Household {
@@ -59,6 +75,8 @@ export interface Log {
   featured: boolean
   zone_id: string | null
   answers: Record<string, string | boolean>
+  /** v1.9: cantidades por ítem de pack. */
+  quantities?: Record<string, number>
   note: string | null
   logged_on: string
   created_at: string
